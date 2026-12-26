@@ -400,6 +400,17 @@ Depends on: M1-M12.
 | Slint -> ETUI theming mapping/import (color/font/token map) | [x] (docs/slint-theme-mapping.md + rustcraft-app theme_map TOML importer/test) |
 | Slint -> ETUI event mapping/docs (clicked/edited/hover patterns) | [x] (docs/slint-event-mapping.md + migration mapping; Rust callbacks/events/MenuBar hover-switch) |
 
+## Next up (post-v0.1.1)
+
+| Item | Status |
+| --- | --- |
+| Finish publishing remaining v0.1.1 crates (`etui`, `etui-backend-winit`, `etui-markup`, `etui-openwrite`) | [ ] |
+| Decide release for post-tag backend render/present fix (`cd6d888`: v0.1.2 or retag) | [ ] |
+| RustCraft ETUI runtime wiring (WidgetTree dispatch, redraw loop, cursor/IME/focus apply) | [ ] |
+| RustCraft panel-by-panel port (model picker, chat, bottom panel, menu/editor/dialogs) | [ ] |
+| Backend present path cross-platform + damage/partial present (`softbuffer`/native) | [ ] |
+| `.etui` markup support for new widgets (Checkbox/ComboBox/TextArea/Tooltip/Progress/Spinner/FormField/MenuBar/CodeEditor) | [ ] |
+
 ## Cross-cutting tracks
 
 These run through every milestone:
