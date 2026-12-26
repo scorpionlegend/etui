@@ -141,15 +141,18 @@ impl WinitApp<'_> {
 
         match result {
             Ok(scene) => {
-                // The renderer that consumes scenes is the next milestone.
-                let _ = scene;
+                if let Some(win) = self.windows.get(&window) {
+                    let size = win.size();
+                    let scale = win.scale_factor();
+                    let target = etui_render::renderer::RenderTarget::new(size, scale);
+                    let mut renderer = etui_render_software::SoftwareRenderer::new();
+                    if etui_render::renderer::Renderer::render(&mut renderer, &scene, &target).is_ok() {
+                        present_surface(win.winit_window(), renderer.surface());
+                    }
+                }
                 if let Some(ime) = self.app.ime_context(window)
                     && let Some(window) = self.windows.get_mut(&window)
                 {
-                    println!(
-                        "backend: IME context allowed={} caret={:?}",
-                        ime.allowed, ime.cursor_area
-                    );
                     window.set_ime_allowed(ime.allowed);
                     window.set_ime_cursor_area(ime.cursor_area);
                     if let Some(surrounding) = ime.surrounding_text {
@@ -373,5 +376,58 @@ impl WindowHost for WinitWindowHost<'_> {
         self.windows
             .get_mut(&id)
             .map(|window| window.accessibility_mut())
+    }
+}
+
+#[cfg_attr(windows, allow(unsafe_code))]
+fn present_surface(window: &winit::window::Window, surface: &etui_render_software::Surface) {
+    #[cfg(windows)]
+    {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = window.window_handle() else { return; };
+        let RawWindowHandle::Win32(h) = handle.as_raw() else { return; };
+        let hwnd = h.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+        let w = surface.width() as i32;
+        let hgt = surface.height() as i32;
+        if w <= 0 || hgt <= 0 { return; }
+        // Convert RGBA to BGRA
+        let mut bits: Vec<u8> = Vec::with_capacity((w * hgt * 4) as usize);
+        for px in surface.pixels() {
+            bits.push(px[2]); bits.push(px[1]); bits.push(px[0]); bits.push(px[3]);
+        }
+        let bmi = windows_sys::Win32::Graphics::Gdi::BITMAPINFO {
+            bmiHeader: windows_sys::Win32::Graphics::Gdi::BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -hgt, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: windows_sys::Win32::Graphics::Gdi::BI_RGB as u32,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [windows_sys::Win32::Graphics::Gdi::RGBQUAD { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbReserved: 0 }],
+        };
+        unsafe {
+            let hdc = windows_sys::Win32::Graphics::Gdi::GetDC(hwnd);
+            if hdc.is_null() { return; }
+            let _ = windows_sys::Win32::Graphics::Gdi::StretchDIBits(
+                hdc,
+                0, 0, w, hgt,
+                0, 0, w, hgt,
+                bits.as_ptr() as *const _,
+                &bmi,
+                windows_sys::Win32::Graphics::Gdi::DIB_RGB_COLORS,
+                windows_sys::Win32::Graphics::Gdi::SRCCOPY,
+            );
+            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(hwnd, hdc);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, surface);
     }
 }

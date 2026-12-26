@@ -816,6 +816,7 @@ dependencies = [
  "etui-core",
  "etui-platform",
  "etui-render",
+ "etui-render-software",
  "windows",
  "windows-core",
  "windows-sys 0.61.2",

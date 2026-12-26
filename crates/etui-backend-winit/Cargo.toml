@@ -15,6 +15,7 @@ workspace = true
 etui-core.workspace = true
 etui-platform.workspace = true
 etui-render.workspace = true
+etui-render-software.workspace = true
 accesskit = "0.25"
 accesskit_winit = "0.34"
 arboard = "3.7"

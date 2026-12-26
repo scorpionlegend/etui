@@ -46,6 +46,8 @@ pub struct WinitWindow {
 }
 
 impl WinitWindow {
+    pub(crate) fn winit_window(&self) -> &Window { &self.window }
+
     pub(crate) fn create(
         event_loop: &ActiveEventLoop,
         options: WindowOptions,
