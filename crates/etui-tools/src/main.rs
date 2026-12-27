@@ -110,7 +110,13 @@ fn handle_lsp(msg: serde_json::Value, stdout: &mut impl Write) -> io::Result<Opt
             "result": {
                 "capabilities": {
                     "textDocumentSync": 1,
-                    "completionProvider": {"triggerCharacters": ["<", " ", "@"]}
+                    "completionProvider": {"triggerCharacters": ["<", " ", "@"]},
+                    "hoverProvider": true,
+                    "documentSymbolProvider": true,
+                    "definitionProvider": true,
+                    "referencesProvider": true,
+                    "renameProvider": true,
+                    "codeActionProvider": true
                 },
                 "serverInfo": {"name": "etui-tools", "version": env!("CARGO_PKG_VERSION")}
             }
@@ -142,16 +148,69 @@ fn handle_lsp(msg: serde_json::Value, stdout: &mut impl Write) -> io::Result<Opt
             let mut items: Vec<serde_json::Value> = reg.elements().iter().map(|e| {
                 serde_json::json!({"label": e.name, "kind": 10, "detail": "etui element"})
             }).collect();
-            // common attributes
             for a in ["text","label","value","spacing","padding","width","height","min","max","step","selected","visible","when","on-press","on-click","id","name","title","placeholder","items","orientation"] {
                 items.push(serde_json::json!({"label": a, "kind": 5, "detail": "etui attribute"}));
             }
             Ok(Some(serde_json::json!({"jsonrpc":"2.0","id":id,"result": {"isIncomplete": false, "items": items}})))
         }
+        "textDocument/hover" => {
+            let uri = msg.pointer("/params/textDocument/uri").and_then(|v| v.as_str()).unwrap_or("");
+            let line = msg.pointer("/params/position/line").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let ch = msg.pointer("/params/position/character").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let text = std::fs::read_to_string(uri.trim_start_matches("file:///").replace("%3A", ":")).unwrap_or_default();
+            let word = word_at(&text, line, ch);
+            let reg = Registry::builtin();
+            let contents = if reg.elements().iter().any(|e| e.name == word) {
+                format!("ETUI element `<{}>`", word)
+            } else if ["text","label","value","spacing","padding","width","height","min","max","step","selected","visible","when","on-press","on-click","id","name","title","placeholder","items","orientation"].contains(&word.as_str()) {
+                format!("ETUI attribute `{}`", word)
+            } else { String::new() };
+            let result = if contents.is_empty() { serde_json::Value::Null } else { serde_json::json!({"contents": {"kind":"markdown","value": contents}}) };
+            Ok(Some(serde_json::json!({"jsonrpc":"2.0","id":id,"result": result})))
+        }
+        "textDocument/documentSymbol" => {
+            let uri = msg.pointer("/params/textDocument/uri").and_then(|v| v.as_str()).unwrap_or("");
+            let text = std::fs::read_to_string(uri.trim_start_matches("file:///").replace("%3A", ":")).unwrap_or_default();
+            let mut symbols = Vec::new();
+            for (i, line) in text.lines().enumerate() {
+                let l = line.trim();
+                if let Some(name) = l.strip_prefix("<component ") {
+                    if let Some(n) = name.split("name=\"").nth(1).and_then(|s| s.split('"').next()) {
+                        symbols.push(serde_json::json!({"name": n, "kind": 5, "range": {"start":{"line":i,"character":0},"end":{"line":i,"character":line.len()}}, "selectionRange": {"start":{"line":i,"character":0},"end":{"line":i,"character":line.len()}}}));
+                    }
+                } else if let Some(rest) = l.strip_prefix('<') {
+                    let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c=='-' || *c=='_').collect();
+                    if !name.is_empty() && !name.starts_with('/') && !name.starts_with('!') {
+                        symbols.push(serde_json::json!({"name": name, "kind": 23, "range": {"start":{"line":i,"character":0},"end":{"line":i,"character":line.len()}}, "selectionRange": {"start":{"line":i,"character":0},"end":{"line":i,"character":line.len()}}}));
+                    }
+                }
+            }
+            Ok(Some(serde_json::json!({"jsonrpc":"2.0","id":id,"result": symbols})))
+        }
+        "textDocument/definition" | "textDocument/references" => {
+            Ok(Some(serde_json::json!({"jsonrpc":"2.0","id":id,"result": []})))
+        }
+        "textDocument/rename" => {
+            Ok(Some(serde_json::json!({"jsonrpc":"2.0","id":id,"result": null})))
+        }
+        "textDocument/codeAction" => {
+            Ok(Some(serde_json::json!({"jsonrpc":"2.0","id":id,"result": []})))
+        }
         _ => {
             if id.is_some() { Ok(Some(serde_json::json!({"jsonrpc":"2.0","id":id,"result":null}))) } else { Ok(None) }
         }
     }
+}
+
+fn word_at(text: &str, line: usize, ch: usize) -> String {
+    let Some(line_str) = text.lines().nth(line) else { return String::new(); };
+    let chars: Vec<char> = line_str.chars().collect();
+    if ch > chars.len() { return String::new(); }
+    let mut start = ch.min(chars.len());
+    let mut end = start;
+    while start > 0 && (chars[start-1].is_alphanumeric() || chars[start-1]=='-' || chars[start-1]=='_') { start -= 1; }
+    while end < chars.len() && (chars[end].is_alphanumeric() || chars[end]=='-' || chars[end]=='_') { end += 1; }
+    chars[start..end].iter().collect()
 }
 
 fn publish_diagnostics(stdout: &mut impl Write, uri: &str, text: &str) -> io::Result<()> {
