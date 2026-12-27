@@ -746,23 +746,40 @@ mod tests {
 ///
 /// When one top-level menu is open, hovering another top-level item switches
 /// the open menu to that item.
-#[derive(Clone, Debug, PartialEq)]
 pub struct MenuBar {
     items: Vec<String>,
     open: Option<usize>,
     hovered: Option<usize>,
     rects: Vec<Rect>,
     rect: Rect,
+    on_select: Option<Box<dyn FnMut(usize)>>,
+}
+
+impl std::fmt::Debug for MenuBar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MenuBar")
+            .field("items", &self.items)
+            .field("open", &self.open)
+            .field("hovered", &self.hovered)
+            .finish()
+    }
 }
 
 impl MenuBar {
     #[must_use]
     pub fn new(items: Vec<String>) -> Self {
-        Self { items, open: None, hovered: None, rects: Vec::new(), rect: Rect::ZERO }
+        Self { items, open: None, hovered: None, rects: Vec::new(), rect: Rect::ZERO, on_select: None }
     }
 
     #[must_use]
     pub fn open_index(mut self, index: usize) -> Self { self.open = Some(index); self }
+
+    /// Called when a top-level menu item is selected/opened (index).
+    #[must_use]
+    pub fn on_select(mut self, callback: impl FnMut(usize) + 'static) -> Self {
+        self.on_select = Some(Box::new(callback));
+        self
+    }
 
     #[must_use]
     pub fn open(&self) -> Option<usize> { self.open }
@@ -777,6 +794,11 @@ impl MenuBar {
 
     fn item_at(&self, pos: Point) -> Option<usize> {
         self.rects.iter().position(|r| r.contains(pos))
+    }
+
+    fn select(&mut self, index: usize) {
+        self.open = Some(index);
+        if let Some(cb) = &mut self.on_select { cb(index); }
     }
 }
 
@@ -835,7 +857,7 @@ impl Widget for MenuBar {
                     if hovered.is_some() { ctx.set_cursor(CursorIcon::Pointer); }
                     if let Some(h) = hovered {
                         if self.open.is_some() && self.open != Some(h) {
-                            self.open = Some(h);
+                            self.select(h);
                             ctx.request_redraw();
                             return EventResult::HANDLED;
                         }
@@ -845,7 +867,11 @@ impl Widget for MenuBar {
                 }
                 PointerKind::Down if pointer.button == Some(PointerButton::Primary) => {
                     if let Some(i) = self.item_at(pointer.position) {
-                        self.open = if self.open == Some(i) { None } else { Some(i) };
+                        if self.open == Some(i) {
+                            self.open = None;
+                        } else {
+                            self.select(i);
+                        }
                         ctx.request_focus(ctx.target);
                         ctx.request_redraw();
                         return EventResult::HANDLED;
@@ -871,14 +897,16 @@ impl Widget for MenuBar {
                     let len = self.items.len();
                     if len == 0 { return EventResult::IGNORED; }
                     let cur = self.open.unwrap_or(0) as isize;
-                    self.open = Some(((cur - 1).rem_euclid(len as isize)) as usize);
+                    let next = ((cur - 1).rem_euclid(len as isize)) as usize;
+                    self.select(next);
                     ctx.request_redraw(); EventResult::HANDLED
                 }
                 Some(NamedKey::ArrowRight) => {
                     let len = self.items.len();
                     if len == 0 { return EventResult::IGNORED; }
                     let cur = self.open.unwrap_or(0) as isize;
-                    self.open = Some(((cur + 1).rem_euclid(len as isize)) as usize);
+                    let next = ((cur + 1).rem_euclid(len as isize)) as usize;
+                    self.select(next);
                     ctx.request_redraw(); EventResult::HANDLED
                 }
                 _ => EventResult::IGNORED,
