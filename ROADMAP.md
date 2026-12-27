@@ -409,7 +409,7 @@ Depends on: M1-M12.
 | RustCraft ETUI runtime wiring (WidgetTree dispatch, redraw loop, cursor/IME/focus apply) | [ ] |
 | RustCraft panel-by-panel port (model picker, chat, bottom panel, menu/editor/dialogs) | [ ] |
 | Backend present path cross-platform + damage/partial present (`softbuffer`/native) | [ ] |
-| `.etui` markup support for new widgets (Checkbox/ComboBox/TextArea/Tooltip/Progress/Spinner/FormField/MenuBar/CodeEditor) | [ ] |
+| `.etui` markup support for new widgets (Checkbox/ComboBox/TextArea/Tooltip/Progress/Spinner/FormField/MenuBar/CodeEditor) | [x] (basic registry/lowering/attrs) |
 
 ## Slint feature parity (backlog)
 
