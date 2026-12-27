@@ -147,7 +147,7 @@ impl WinitApp<'_> {
                     let target = etui_render::renderer::RenderTarget::new(size, scale);
                     let mut renderer = etui_render_software::SoftwareRenderer::new();
                     if etui_render::renderer::Renderer::render(&mut renderer, &scene, &target).is_ok() {
-                        present_surface(win.winit_window(), renderer.surface());
+                        present_surface(win.winit_window(), renderer.surface(), None);
                     }
                 }
                 if let Some(ime) = self.app.ime_context(window)
@@ -411,7 +411,7 @@ impl WindowHost for WinitWindowHost<'_> {
 }
 
 #[cfg_attr(windows, allow(unsafe_code))]
-fn present_surface(window: &winit::window::Window, surface: &etui_render_software::Surface) {
+fn present_surface(window: &winit::window::Window, surface: &etui_render_software::Surface, damage: Option<etui_core::geometry::Rect>) {
     #[cfg(windows)]
     {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -421,16 +421,29 @@ fn present_surface(window: &winit::window::Window, surface: &etui_render_softwar
         let w = surface.width() as i32;
         let hgt = surface.height() as i32;
         if w <= 0 || hgt <= 0 { return; }
-        // Convert RGBA to BGRA
-        let mut bits: Vec<u8> = Vec::with_capacity((w * hgt * 4) as usize);
-        for px in surface.pixels() {
-            bits.push(px[2]); bits.push(px[1]); bits.push(px[0]); bits.push(px[3]);
+        let (dx, dy, dw, dh) = if let Some(r) = damage {
+            let x0 = r.x.floor().max(0.0) as i32;
+            let y0 = r.y.floor().max(0.0) as i32;
+            let x1 = (r.x + r.width).ceil().min(w as f32) as i32;
+            let y1 = (r.y + r.height).ceil().min(hgt as f32) as i32;
+            (x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
+        } else {
+            (0, 0, w, hgt)
+        };
+        if dw <= 0 || dh <= 0 { return; }
+        // Convert RGBA to BGRA for damaged region only.
+        let mut bits: Vec<u8> = Vec::with_capacity((dw * dh * 4) as usize);
+        for y in dy..(dy + dh) {
+            for x in dx..(dx + dw) {
+                let px = surface.pixels()[((y * w + x) as usize)];
+                bits.push(px[2]); bits.push(px[1]); bits.push(px[0]); bits.push(px[3]);
+            }
         }
         let bmi = windows_sys::Win32::Graphics::Gdi::BITMAPINFO {
             bmiHeader: windows_sys::Win32::Graphics::Gdi::BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -hgt, // top-down
+                biWidth: dw,
+                biHeight: -dh, // top-down
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: windows_sys::Win32::Graphics::Gdi::BI_RGB as u32,
@@ -447,8 +460,8 @@ fn present_surface(window: &winit::window::Window, surface: &etui_render_softwar
             if hdc.is_null() { return; }
             let _ = windows_sys::Win32::Graphics::Gdi::StretchDIBits(
                 hdc,
-                0, 0, w, hgt,
-                0, 0, w, hgt,
+                dx, dy, dw, dh,
+                0, 0, dw, dh,
                 bits.as_ptr() as *const _,
                 &bmi,
                 windows_sys::Win32::Graphics::Gdi::DIB_RGB_COLORS,
