@@ -14,6 +14,7 @@ pub mod button;
 pub mod checkbox;
 pub mod code_editor;
 pub mod combo_box;
+pub mod composition;
 pub mod containers;
 pub mod context;
 pub mod data_table;
@@ -63,6 +64,7 @@ pub use drop::DropTarget;
 pub use form_field::FormField;
 pub use grid::{Grid, GridCell, GridColumns};
 pub use list::{List, Table};
+pub use composition::{field_row, form_section, nav_shell};
 pub use containers::{
     Align, AlignItems, Border, Column, Flex, FlexDirection, Justify, Panel, Row, SizedBox, Stack,
 };
