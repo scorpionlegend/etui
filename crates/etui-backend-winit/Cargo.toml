@@ -21,6 +21,7 @@ accesskit_winit = "0.34"
 arboard = "3.7"
 winit = "0.30"
 rfd = "0.15"
+softbuffer = "0.4"
 
 [dev-dependencies]
 etui.workspace = true

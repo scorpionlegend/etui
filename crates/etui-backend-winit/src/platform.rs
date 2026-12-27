@@ -411,68 +411,26 @@ impl WindowHost for WinitWindowHost<'_> {
     }
 }
 
-#[cfg_attr(windows, allow(unsafe_code))]
 fn present_surface(window: &winit::window::Window, surface: &etui_render_software::Surface, damage: Option<etui_core::geometry::Rect>) {
-    #[cfg(windows)]
-    {
-        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let Ok(handle) = window.window_handle() else { return; };
-        let RawWindowHandle::Win32(h) = handle.as_raw() else { return; };
-        let hwnd = h.hwnd.get() as windows_sys::Win32::Foundation::HWND;
-        let w = surface.width() as i32;
-        let hgt = surface.height() as i32;
-        if w <= 0 || hgt <= 0 { return; }
-        let (dx, dy, dw, dh) = if let Some(r) = damage {
-            let x0 = r.x.floor().max(0.0) as i32;
-            let y0 = r.y.floor().max(0.0) as i32;
-            let x1 = (r.x + r.width).ceil().min(w as f32) as i32;
-            let y1 = (r.y + r.height).ceil().min(hgt as f32) as i32;
-            (x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
-        } else {
-            (0, 0, w, hgt)
-        };
-        if dw <= 0 || dh <= 0 { return; }
-        // Convert RGBA to BGRA for damaged region only.
-        let mut bits: Vec<u8> = Vec::with_capacity((dw * dh * 4) as usize);
-        for y in dy..(dy + dh) {
-            for x in dx..(dx + dw) {
-                let px = surface.pixels()[((y * w + x) as usize)];
-                bits.push(px[2]); bits.push(px[1]); bits.push(px[0]); bits.push(px[3]);
+    let w = surface.width() as i32;
+    let hgt = surface.height() as i32;
+    if w <= 0 || hgt <= 0 { return; }
+    let _ = damage; // TODO: partial present when renderer supports partial rasterization.
+    // Cross-platform present via softbuffer.
+    if let (Ok(context),) = (softbuffer::Context::new(window),) {
+        if let Ok(mut sb) = softbuffer::Surface::new(&context, window) {
+            let _ = sb.resize(std::num::NonZeroU32::new(w as u32).unwrap(), std::num::NonZeroU32::new(hgt as u32).unwrap());
+            if let Ok(mut buffer) = sb.buffer_mut() {
+                // Copy full frame (renderer is currently full-frame; buffer contents may be uninitialized).
+                let pixels = surface.pixels();
+                for y in 0..hgt {
+                    for x in 0..w {
+                        let px = pixels[((y * w + x) as usize)];
+                        buffer[(y * w + x) as usize] = ((px[0] as u32) << 16) | ((px[1] as u32) << 8) | (px[2] as u32);
+                    }
+                }
+                let _ = buffer.present();
             }
         }
-        let bmi = windows_sys::Win32::Graphics::Gdi::BITMAPINFO {
-            bmiHeader: windows_sys::Win32::Graphics::Gdi::BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::BITMAPINFOHEADER>() as u32,
-                biWidth: dw,
-                biHeight: -dh, // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: windows_sys::Win32::Graphics::Gdi::BI_RGB as u32,
-                biSizeImage: 0,
-                biXPelsPerMeter: 0,
-                biYPelsPerMeter: 0,
-                biClrUsed: 0,
-                biClrImportant: 0,
-            },
-            bmiColors: [windows_sys::Win32::Graphics::Gdi::RGBQUAD { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbReserved: 0 }],
-        };
-        unsafe {
-            let hdc = windows_sys::Win32::Graphics::Gdi::GetDC(hwnd);
-            if hdc.is_null() { return; }
-            let _ = windows_sys::Win32::Graphics::Gdi::StretchDIBits(
-                hdc,
-                dx, dy, dw, dh,
-                0, 0, dw, dh,
-                bits.as_ptr() as *const _,
-                &bmi,
-                windows_sys::Win32::Graphics::Gdi::DIB_RGB_COLORS,
-                windows_sys::Win32::Graphics::Gdi::SRCCOPY,
-            );
-            let _ = windows_sys::Win32::Graphics::Gdi::ReleaseDC(hwnd, hdc);
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (window, surface);
     }
 }
