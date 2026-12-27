@@ -425,6 +425,16 @@ Depends on: M1-M12.
 | Additional render backends (skia/wgpu/femtovg) | [~] (workspace scaffolds: `etui-render-wgpu`/`femtovg`/`skia`; renderers not implemented) |
 | Broader platform targets (mobile/web/embedded) | [~] (`docs/platform-targets.md`; scaffolds `etui-backend-web`/`etui-backend-android`; implementations pending) |
 
+## Path to Slint-class apps (priority)
+
+| Item | Status |
+| --- | --- |
+| App-critical widget/component parity for real apps (tables/models, dialogs/file pickers, rich text/editor, lists/forms/nav) | [ ] |
+| Reactive/declarative component model in `.etui` (properties/bindings, callbacks, states/transitions, reusable components) | [ ] |
+| Production GPU renderer backend (wgpu/Skia/femtovg) + damage/partial redraw + text/image performance | [ ] |
+| Tooling parity foundation (full LSP features, live preview/hot reload, Figma token/component import) | [ ] |
+| Cross-platform runtime parity (web/mobile/embedded backends + input/IME/clipboard parity) | [ ] |
+
 ## Cross-cutting tracks
 
 These run through every milestone:
