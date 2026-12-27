@@ -30,6 +30,8 @@ pub mod progress;
 pub mod radio_button;
 pub mod scroll;
 pub mod split;
+pub mod slider;
+pub mod spinbox;
 pub mod state;
 pub mod style;
 pub mod switch;
@@ -68,6 +70,8 @@ pub use node::WidgetNode;
 pub use overlay::{Overlay, Popup};
 pub use progress::{ProgressBar, Spinner};
 pub use scroll::{ScrollDirection, ScrollView, VirtualList};
+pub use slider::Slider;
+pub use spinbox::SpinBox;
 pub use split::{SplitDirection, SplitPane};
 pub use style::{
     Declaration, Property, ResolvedStyle, State, StateSet, StyleRule, StyleSheet, StyleTheme,

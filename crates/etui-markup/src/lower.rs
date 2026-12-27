@@ -21,7 +21,7 @@ use etui::render::command::{ImageFit, ImageId};
 use etui::widgets::{
     Align, AlignItems, Button, Column, ContextMenu, Dialog, Flex, FlexDirection, Image, Justify,
     Label, List, MediaPlaceholder, Menu, MenuItem, Overlay, Panel, Popup, Row, ScrollDirection,
-    ScrollView, SizedBox, SplitPane, Stack, Table, Tabs, TextInput, Toolbar, Tree, TreeNode,
+    ScrollView, SizedBox, Slider, SpinBox, SplitPane, Stack, Table, Tabs, TextInput, Toolbar, Tree, TreeNode,
     WidgetNode,
 };
 
@@ -644,6 +644,24 @@ impl<'a> Lowerer<'a> {
                     placeholder = placeholder.with_size(Size::new(width, height));
                 }
                 WidgetNode::new(placeholder)
+            }
+            "slider" => {
+                let min = self.number(element, "min").unwrap_or(0.0);
+                let max = self.number(element, "max").unwrap_or(100.0);
+                let value = self.number(element, "value").unwrap_or(min);
+                let mut slider = Slider::new(min, max, value);
+                if let Some(step) = self.number(element, "step") { slider = slider.step(step); }
+                if let Some(enabled) = self.boolean(element, "enabled") { slider = slider.enabled(enabled); }
+                WidgetNode::new(slider)
+            }
+            "spin-box" => {
+                let min = self.number(element, "min").unwrap_or(0.0);
+                let max = self.number(element, "max").unwrap_or(100.0);
+                let value = self.number(element, "value").unwrap_or(min);
+                let mut spin = SpinBox::new(min, max, value);
+                if let Some(step) = self.number(element, "step") { spin = spin.step(step); }
+                if let Some(enabled) = self.boolean(element, "enabled") { spin = spin.enabled(enabled); }
+                WidgetNode::new(spin)
             }
             "virtual-list" | "drop-target" | "open-write-editor" => {
                 self.error(

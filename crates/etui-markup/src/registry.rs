@@ -358,6 +358,22 @@ impl Registry {
                     .children(Text),
             )
             .register(
+                ElementDef::new("slider")
+                    .attribute("min", Number)
+                    .attribute("max", Number)
+                    .attribute("value", Number)
+                    .attribute("step", Number)
+                    .attribute("enabled", Boolean),
+            )
+            .register(
+                ElementDef::new("spin-box")
+                    .attribute("min", Number)
+                    .attribute("max", Number)
+                    .attribute("value", Number)
+                    .attribute("step", Number)
+                    .attribute("enabled", Boolean),
+            )
+            .register(
                 ElementDef::new("text-input")
                     .attribute("placeholder", String)
                     .attribute("value", String)

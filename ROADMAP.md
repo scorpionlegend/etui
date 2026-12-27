@@ -419,7 +419,7 @@ Depends on: M1-M12.
 | Grid spanning/auto sizing + responsive layout helpers | [x] (`Grid::auto`/`auto_columns`, `GridCell` spans) |
 | `.etui` bindings/properties/callbacks/states/`for` loops (reactive markup) | [x] (`lower_with_bindings`, `Bindings`/callbacks, `visible`/`when`/`if`/`else`, `<for each in>`) |
 | Declarative states/transitions/animations | [x] (`StateMachine`/`StateDef`/`TransitionSpec` + existing Timeline/Transition/Easing) |
-| Standard widget parity (slider, spinbox, line edit, table, dialogs, etc.) | [ ] |
+| Standard widget parity (slider, spinbox, line edit, table, dialogs, etc.) | [~] (added `Slider`, `SpinBox`; `TextInput`/`Table`/`Dialog` already exist) |
 | Style/component system (Material/Cupertino-like themes) | [ ] |
 | Tooling (LSP, live preview/viewer, Figma workflow) | [ ] |
 | Additional render backends (skia/wgpu/femtovg) | [ ] |
