@@ -109,4 +109,9 @@ pub trait Widget: 'static {
     fn clip_children(&self) -> Option<Rect> {
         None
     }
+
+    /// Grid span `(columns, rows)` used by [`crate::grid::Grid`].
+    fn grid_span(&self) -> (usize, usize) {
+        (1, 1)
+    }
 }

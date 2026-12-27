@@ -51,7 +51,7 @@ pub use combo_box::ComboBox;
 pub use dialog::Dialog;
 pub use drop::DropTarget;
 pub use form_field::FormField;
-pub use grid::Grid;
+pub use grid::{Grid, GridCell, GridColumns};
 pub use list::{List, Table};
 pub use containers::{
     Align, AlignItems, Border, Column, Flex, FlexDirection, Justify, Panel, Row, SizedBox, Stack,
