@@ -411,6 +411,20 @@ Depends on: M1-M12.
 | Backend present path cross-platform + damage/partial present (`softbuffer`/native) | [ ] |
 | `.etui` markup support for new widgets (Checkbox/ComboBox/TextArea/Tooltip/Progress/Spinner/FormField/MenuBar/CodeEditor) | [ ] |
 
+## Slint feature parity (backlog)
+
+| Item | Status |
+| --- | --- |
+| Grid layout (basic fixed-column) | [x] (`etui-widgets::Grid`) |
+| Grid spanning/auto sizing + responsive layout helpers | [ ] |
+| `.etui` bindings/properties/callbacks/states/`for` loops (reactive markup) | [ ] |
+| Declarative states/transitions/animations | [ ] |
+| Standard widget parity (slider, spinbox, line edit, table, dialogs, etc.) | [ ] |
+| Style/component system (Material/Cupertino-like themes) | [ ] |
+| Tooling (LSP, live preview/viewer, Figma workflow) | [ ] |
+| Additional render backends (skia/wgpu/femtovg) | [ ] |
+| Broader platform targets (mobile/web/embedded) | [ ] |
+
 ## Cross-cutting tracks
 
 These run through every milestone:
