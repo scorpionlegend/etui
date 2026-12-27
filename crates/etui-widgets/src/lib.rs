@@ -30,6 +30,7 @@ pub mod progress;
 pub mod radio_button;
 pub mod scroll;
 pub mod split;
+pub mod state;
 pub mod style;
 pub mod switch;
 pub mod tabs;
@@ -44,6 +45,7 @@ pub mod widget;
 
 pub use accelerator::Accelerator;
 pub use animation::{Clock, Easing, Keyframe, ManualClock, RealClock, Timeline, Transition};
+pub use state::{StateDef, StateMachine, TransitionSpec};
 pub use button::Button;
 pub use checkbox::Checkbox;
 pub use code_editor::{CodeEditor, Diagnostic, SyntaxKind};
