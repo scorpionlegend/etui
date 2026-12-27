@@ -27,7 +27,6 @@ use crate::widget::Widget;
 /// let mut text = SimpleTextSystem::default();
 /// list.measure(&mut etui_widgets::MeasureCtx { text: &mut text, theme: &theme }, Constraints::loose(Size::new(200.0, 200.0)));
 /// ```
-#[derive(Clone, Debug, PartialEq)]
 pub struct List {
     selected: Option<usize>,
     hovered: Option<usize>,
@@ -35,6 +34,13 @@ pub struct List {
     spacing: f32,
     padding: Edges,
     background: Option<Color>,
+    on_select: Option<Box<dyn FnMut(usize)>>,
+}
+
+impl std::fmt::Debug for List {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("List").field("selected", &self.selected).field("spacing", &self.spacing).finish()
+    }
 }
 
 impl Default for List {
@@ -54,8 +60,13 @@ impl List {
             spacing: 0.0,
             padding: Edges::new(2.0, 2.0, 2.0, 2.0),
             background: None,
+            on_select: None,
         }
     }
+
+    /// Called when selection changes.
+    #[must_use]
+    pub fn on_select(mut self, cb: impl FnMut(usize) + 'static) -> Self { self.on_select = Some(Box::new(cb)); self }
 
     /// Sets the gap between rows.
     #[must_use]
@@ -87,6 +98,7 @@ impl List {
     /// Selects a row.
     pub fn set_selected(&mut self, selected: Option<usize>) {
         self.selected = selected;
+        if let (Some(i), Some(cb)) = (selected, self.on_select.as_mut()) { cb(i); }
     }
 
     fn move_selection(&mut self, delta: isize, count: usize) {
@@ -268,7 +280,6 @@ impl Widget for List {
 /// let mut text = SimpleTextSystem::default();
 /// table.measure(&mut etui_widgets::MeasureCtx { text: &mut text, theme: &theme }, Constraints::loose(Size::new(300.0, 200.0)));
 /// ```
-#[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     columns: usize,
     spacing: f32,
@@ -277,6 +288,14 @@ pub struct Table {
     background: Option<Color>,
     column_widths: Vec<f32>,
     row_heights: Vec<f32>,
+    selected_row: Option<usize>,
+    on_select_row: Option<Box<dyn FnMut(usize)>>,
+}
+
+impl std::fmt::Debug for Table {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Table").field("columns", &self.columns).field("selected_row", &self.selected_row).finish()
+    }
 }
 
 impl Table {
@@ -291,35 +310,43 @@ impl Table {
             background: None,
             column_widths: Vec::new(),
             row_heights: Vec::new(),
+            selected_row: None,
+            on_select_row: None,
         }
     }
 
     /// Sets the gap between cells.
     #[must_use]
-    pub fn spacing(mut self, spacing: f32) -> Self {
-        self.spacing = spacing;
-        self
-    }
+    pub fn spacing(mut self, spacing: f32) -> Self { self.spacing = spacing; self }
 
     /// Sets inner padding.
     #[must_use]
-    pub fn padding(mut self, padding: Edges) -> Self {
-        self.padding = padding;
-        self
-    }
+    pub fn padding(mut self, padding: Edges) -> Self { self.padding = padding; self }
 
     /// Tints the first `rows` rows as a header.
     #[must_use]
-    pub fn header_rows(mut self, rows: usize) -> Self {
-        self.header_rows = rows;
-        self
-    }
+    pub fn header_rows(mut self, rows: usize) -> Self { self.header_rows = rows; self }
 
     /// Sets the background color.
     #[must_use]
-    pub fn background(mut self, color: Color) -> Self {
-        self.background = Some(color);
-        self
+    pub fn background(mut self, color: Color) -> Self { self.background = Some(color); self }
+
+    /// Sets selected row.
+    #[must_use]
+    pub fn selected_row(mut self, row: usize) -> Self { self.selected_row = Some(row); self }
+
+    /// Called when a row is selected.
+    #[must_use]
+    pub fn on_select_row(mut self, cb: impl FnMut(usize) + 'static) -> Self { self.on_select_row = Some(Box::new(cb)); self }
+
+    fn row_at(&self, rect: Rect, y: f32) -> Option<usize> {
+        let mut row_y = rect.y + self.padding.top;
+        for (i, h) in self.row_heights.iter().enumerate() {
+            let bottom = row_y + *h;
+            if y >= row_y && y <= bottom { return Some(i); }
+            row_y = bottom + self.spacing;
+        }
+        None
     }
 }
 
@@ -381,6 +408,18 @@ impl Widget for Table {
         if let Some(background) = self.background {
             ctx.painter.fill_rect(rect, background);
         }
+        if let Some(sel) = self.selected_row {
+            if sel < self.row_heights.len() {
+                let mut y = rect.y + self.padding.top;
+                for (i, h) in self.row_heights.iter().enumerate() {
+                    if i == sel {
+                        ctx.painter.fill_rect(Rect::new(rect.x, y, rect.width, *h), ctx.theme.accent.with_alpha(40));
+                        break;
+                    }
+                    y += *h + self.spacing;
+                }
+            }
+        }
         if self.header_rows > 0 && !self.row_heights.is_empty() {
             let rows = self.header_rows.min(self.row_heights.len());
             let height: f32 = self.row_heights[..rows].iter().sum::<f32>()
@@ -390,6 +429,20 @@ impl Widget for Table {
                 ctx.theme.background,
             );
         }
+    }
+
+    fn event(&mut self, ctx: &mut EventCtx<'_>, _children: &mut [WidgetNode], event: &Event) -> EventResult {
+        if let Event::Pointer(pointer) = event {
+            if pointer.kind == PointerKind::Down && pointer.button == Some(etui_core::event::PointerButton::Primary) {
+                if let Some(row) = self.row_at(ctx.rect, pointer.position.y) {
+                    self.selected_row = Some(row);
+                    if let Some(cb) = &mut self.on_select_row { cb(row); }
+                    ctx.request_redraw();
+                    return EventResult::HANDLED;
+                }
+            }
+        }
+        EventResult::IGNORED
     }
 
     fn accessibility(&self, node: &mut etui_core::accessibility::AccessNode) {
