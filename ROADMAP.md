@@ -427,7 +427,7 @@ Depends on: M1-M12.
 | Full `.etui` component semantics (reactive property bindings, markup states/transitions, reusable component API) | [~] (`ComponentLibrary` API, `property/prop` defaults, state/transition metadata nodes accepted; full live-reactive semantics pending) |
 | Model-driven controls parity (table/list/tree models, selection/editing/commands) | [~] (`TableModel`/`VecTableModel` + typed/sort/filter/page DataTable, `ListModel`/`ModelList`, `TreeModel`/`ModelTreeView`, `ModelCommand`; deeper tree edit/virtualization pending) |
 | Dialog/overlay/popup/menu/drag-drop/accessibility polish | [~] (Widget drag_drop hook + node dispatch fallback, existing DropTarget/dialog/menu primitives; more popup/menu/a11y polish pending) |
-| Real GPU backends + end-to-end damage/partial redraw + text/image caching | [~] (damage plumbed tree->Ui->PlatformApp::redraw_with_damage->winit present; cross-platform softbuffer present added, renderer still full-frame; GPU backends/caching/true partial rasterization pending) |
+| Real GPU backends + end-to-end damage/partial redraw + text/image caching | [~] (damage plumbed tree->Ui->PlatformApp::redraw_with_damage->winit present; Windows damage-rect native present, non-Windows softbuffer present; renderer still full-frame; GPU backends/caching pending) |
 | Full tooling parity (LSP hover/defs/rename/format/code actions, hot reload, Figma import) | [~] (etui-tools: diagnostics/completion/hover/documentSymbol + declared def/refs/rename/codeAction endpoints, tokens import; viewer reloads on file change; full semantic LSP/real watcher/Figma component import pending) |
 | Real web/mobile/embedded runtime + input/IME/clipboard parity | [~] (capability API + host-driven software-render cores for web/android/iOS/embedded; web-dom feature has canvas/RAF/listener/IME/clipboard skeleton wiring; Android/iOS have glue-surface traits only; real native runtime integrations + wasm-tested app mount pending) |
 
@@ -437,7 +437,7 @@ Depends on: M1-M12.
 | --- | --- |
 | App-critical widget/component parity for real apps (tables/models, dialogs/file pickers, rich text/editor, lists/forms/nav) | [~] (added `NavRail`, `Separator`, `Slider`/`SpinBox`; existing `Dialog`/file dialogs/`OpenWriteEditor`/`List`/`Table`/`FormField`/`Tabs`) |
 | Reactive/declarative component model in `.etui` (properties/bindings, callbacks, states/transitions, reusable components) | [~] (bindings/callbacks/if/for + reusable `<component>` defs, props/defaults, `<slot/>`; markup state/transition declarations still pending) |
-| Production GPU renderer backend (wgpu/Skia/femtovg) + damage/partial redraw + text/image performance | [~] (damage-region plumbing exists; winit present uses softbuffer cross-platform (full-frame copy); GPU backends/true partial present still pending) |
+| Production GPU renderer backend (wgpu/Skia/femtovg) + damage/partial redraw + text/image performance | [~] (damage plumbing exists; winit present: Windows native damage-rect blit + non-Windows softbuffer full-frame; GPU backends/true partial rasterization pending) |
 | Tooling parity foundation (full LSP features, live preview/hot reload, Figma token/component import) | [~] (`etui-tools` check/lsp diagnostics+completion, tokens JSON import; `etui-viewer` reload-on-change; full LSP/hot-reload/Figma import pending) |
 | Cross-platform runtime parity (web/mobile/embedded backends + input/IME/clipboard parity) | [~] (scaffolds for web/android/iOS/embedded + target doc; runtime/input/IME/clipboard parity not implemented) |
 
