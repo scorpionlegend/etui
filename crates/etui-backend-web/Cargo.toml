@@ -11,7 +11,7 @@ publish = false
 
 [features]
 default = []
-web-dom = ["dep:wasm-bindgen", "dep:web-sys", "dep:js-sys"]
+web-dom = ["dep:wasm-bindgen", "dep:web-sys", "dep:js-sys", "dep:wasm-bindgen-futures"]
 
 [dependencies]
 etui-platform.workspace = true
@@ -20,6 +20,7 @@ etui-render.workspace = true
 etui-render-software.workspace = true
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
 
 [dependencies.web-sys]
 version = "0.3"

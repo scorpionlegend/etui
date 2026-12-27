@@ -219,3 +219,174 @@ pub fn pointer_event_from_dom_pointer(e: &web_sys::PointerEvent, kind: PointerKi
     p.pressure = e.pressure() as f32;
     Event::Pointer(p)
 }
+
+// --- more DOM listener wiring (web-dom) ---
+
+#[cfg(feature = "web-dom")]
+use etui_core::ime::ImeEvent;
+
+#[cfg(feature = "web-dom")]
+pub fn attach_window_keyboard_listeners(sink: Rc<RefCell<dyn FnMut(Event)>>) -> Result<DomListeners, JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let target: web_sys::EventTarget = window.clone().into();
+    let mut entries: Vec<(String, DomClosure)> = Vec::new();
+    for (name, pressed) in [("keydown", true), ("keyup", false)] {
+        let sink = sink.clone();
+        let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            if let Ok(ke) = e.dyn_into::<web_sys::KeyboardEvent>() {
+                (sink.borrow_mut())(keyboard_event_from_dom(&ke, pressed));
+            }
+        });
+        target.add_event_listener_with_callback(name, cb.as_ref().unchecked_ref())?;
+        entries.push((name.to_string(), cb));
+    }
+    Ok(DomListeners { target, entries })
+}
+
+#[cfg(feature = "web-dom")]
+pub fn attach_canvas_wheel_listener(canvas_id: &str, sink: Rc<RefCell<dyn FnMut(Event)>>) -> Result<DomListeners, JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let doc = window.document().ok_or_else(|| JsValue::from_str("no document"))?;
+    let canvas: web_sys::HtmlCanvasElement = doc.get_element_by_id(canvas_id).ok_or_else(|| JsValue::from_str("canvas not found"))?.dyn_into()?;
+    let target: web_sys::EventTarget = canvas.into();
+    let mut entries: Vec<(String, DomClosure)> = Vec::new();
+    let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        if let Ok(we) = e.dyn_into::<web_sys::WheelEvent>() {
+            (sink.borrow_mut())(wheel_event_from_dom(&we));
+        }
+    });
+    target.add_event_listener_with_callback("wheel", cb.as_ref().unchecked_ref())?;
+    entries.push(("wheel".to_string(), cb));
+    Ok(DomListeners { target, entries })
+}
+
+#[cfg(feature = "web-dom")]
+pub fn attach_canvas_pointerevent_listeners(canvas_id: &str, sink: Rc<RefCell<dyn FnMut(Event)>>) -> Result<DomListeners, JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let doc = window.document().ok_or_else(|| JsValue::from_str("no document"))?;
+    let canvas: web_sys::HtmlCanvasElement = doc.get_element_by_id(canvas_id).ok_or_else(|| JsValue::from_str("canvas not found"))?.dyn_into()?;
+    let target: web_sys::EventTarget = canvas.into();
+    let mut entries: Vec<(String, DomClosure)> = Vec::new();
+    let mut add = |name: &str, kind: PointerKind| -> Result<(), JsValue> {
+        let sink = sink.clone();
+        let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            if let Ok(pe) = e.dyn_into::<web_sys::PointerEvent>() {
+                (sink.borrow_mut())(pointer_event_from_dom_pointer(&pe, kind));
+            }
+        });
+        target.add_event_listener_with_callback(name, cb.as_ref().unchecked_ref())?;
+        entries.push((name.to_string(), cb));
+        Ok(())
+    };
+    add("pointerdown", PointerKind::Down)?;
+    add("pointermove", PointerKind::Move)?;
+    add("pointerup", PointerKind::Up)?;
+    add("pointerleave", PointerKind::Leave)?;
+    add("pointercancel", PointerKind::Cancel)?;
+    Ok(DomListeners { target, entries })
+}
+
+#[cfg(feature = "web-dom")]
+pub fn attach_window_resize_listener(sink: Rc<RefCell<dyn FnMut(u32, u32)>>) -> Result<DomListeners, JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let target: web_sys::EventTarget = window.clone().into();
+    let mut entries: Vec<(String, DomClosure)> = Vec::new();
+    let win = window.clone();
+    let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_e: web_sys::Event| {
+        let w = win.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(800.0) as u32;
+        let h = win.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(600.0) as u32;
+        (sink.borrow_mut())(w, h);
+    });
+    target.add_event_listener_with_callback("resize", cb.as_ref().unchecked_ref())?;
+    entries.push(("resize".to_string(), cb));
+    Ok(DomListeners { target, entries })
+}
+
+#[cfg(feature = "web-dom")]
+pub fn attach_composition_listeners(target_id: &str, sink: Rc<RefCell<dyn FnMut(Event)>>) -> Result<DomListeners, JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let doc = window.document().ok_or_else(|| JsValue::from_str("no document"))?;
+    let el = doc.get_element_by_id(target_id).ok_or_else(|| JsValue::from_str("target not found"))?;
+    let target: web_sys::EventTarget = el.into();
+    let mut entries: Vec<(String, DomClosure)> = Vec::new();
+
+    let sink2 = sink.clone();
+    let start = Closure::<dyn FnMut(web_sys::Event)>::new(move |_e: web_sys::Event| {
+        (sink2.borrow_mut())(Event::Ime(ImeEvent::Start));
+    });
+    target.add_event_listener_with_callback("compositionstart", start.as_ref().unchecked_ref())?;
+    entries.push(("compositionstart".to_string(), start));
+
+    let sink2 = sink.clone();
+    let update = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        if let Ok(ce) = e.dyn_into::<web_sys::CompositionEvent>() {
+            let data = ce.data().unwrap_or_default();
+            (sink2.borrow_mut())(Event::Ime(ImeEvent::Update { text: data, cursor: None }));
+        }
+    });
+    target.add_event_listener_with_callback("compositionupdate", update.as_ref().unchecked_ref())?;
+    entries.push(("compositionupdate".to_string(), update));
+
+    let sink2 = sink.clone();
+    let end = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        if let Ok(ce) = e.dyn_into::<web_sys::CompositionEvent>() {
+            let data = ce.data().unwrap_or_default();
+            if !data.is_empty() { (sink2.borrow_mut())(Event::Ime(ImeEvent::Commit(data))); }
+            (sink2.borrow_mut())(Event::Ime(ImeEvent::End));
+        }
+    });
+    target.add_event_listener_with_callback("compositionend", end.as_ref().unchecked_ref())?;
+    entries.push(("compositionend".to_string(), end));
+
+    let sink2 = sink.clone();
+    let input = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        if let Ok(ie) = e.dyn_into::<web_sys::InputEvent>() {
+            if ie.is_composing() { return; }
+            if let Some(data) = ie.data() {
+                if !data.is_empty() { (sink2.borrow_mut())(Event::Text(data)); }
+            }
+        }
+    });
+    target.add_event_listener_with_callback("input", input.as_ref().unchecked_ref())?;
+    entries.push(("input".to_string(), input));
+
+    Ok(DomListeners { target, entries })
+}
+
+#[cfg(feature = "web-dom")]
+pub async fn clipboard_read_text() -> Result<String, JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let nav = window.navigator();
+    let clipboard = nav.clipboard();
+    let promise = clipboard.read_text();
+    let value = wasm_bindgen_futures::JsFuture::from(promise).await?;
+    Ok(value.as_string().unwrap_or_default())
+}
+
+#[cfg(feature = "web-dom")]
+pub async fn clipboard_write_text(text: &str) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let nav = window.navigator();
+    let clipboard = nav.clipboard();
+    let promise = clipboard.write_text(text);
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await?;
+    Ok(())
+}
+
+/// Simple holder for wasm app integration.
+#[cfg(feature = "web-dom")]
+pub struct WebRunner {
+    pub listeners: Vec<DomListeners>,
+    pub raf: Option<RafLoop>,
+}
+
+#[cfg(feature = "web-dom")]
+impl WebRunner {
+    pub fn new() -> Self { Self { listeners: Vec::new(), raf: None } }
+    pub fn push_listeners(&mut self, l: DomListeners) { self.listeners.push(l); }
+    pub fn set_raf(&mut self, raf: RafLoop) { self.raf = Some(raf); }
+    pub fn shutdown(self) {
+        if let Some(raf) = self.raf { raf.stop(); }
+        for l in self.listeners { let _ = l.detach(); }
+    }
+}

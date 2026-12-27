@@ -900,6 +900,7 @@ dependencies = [
  "etui-render-software",
  "js-sys",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
