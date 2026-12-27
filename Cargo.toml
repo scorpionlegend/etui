@@ -13,6 +13,8 @@ members = [
     "crates/etui-text",
     "crates/etui-webview",
     "crates/etui-widgets",
+    "crates/etui-tools",
+    "crates/etui-viewer",
     "crates/rustcraft-app",
 ]
 

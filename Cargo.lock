@@ -947,6 +947,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "etui-tools"
+version = "0.1.2"
+dependencies = [
+ "etui-markup",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "etui-viewer"
+version = "0.1.2"
+dependencies = [
+ "etui",
+ "etui-backend-winit",
+ "etui-markup",
+ "etui-render-software",
+]
+
+[[package]]
 name = "etui-webview"
 version = "0.1.2"
 dependencies = [

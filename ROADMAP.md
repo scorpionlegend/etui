@@ -421,7 +421,7 @@ Depends on: M1-M12.
 | Declarative states/transitions/animations | [x] (`StateMachine`/`StateDef`/`TransitionSpec` + existing Timeline/Transition/Easing) |
 | Standard widget parity (slider, spinbox, line edit, table, dialogs, etc.) | [~] (added `Slider`, `SpinBox`; `TextInput`/`Table`/`Dialog` already exist) |
 | Style/component system (Material/Cupertino-like themes) | [x] (`Theme`/`TokenSet`/`StyleSheet`/`StyleTheme` Material + Cupertino presets) |
-| Tooling (LSP, live preview/viewer, Figma workflow) | [ ] |
+| Tooling (LSP, live preview/viewer, Figma workflow) | [~] (`etui-tools` check + minimal LSP diagnostics; `etui-viewer` preview; `docs/figma-workflow.md`) |
 | Additional render backends (skia/wgpu/femtovg) | [ ] |
 | Broader platform targets (mobile/web/embedded) | [ ] |
 
