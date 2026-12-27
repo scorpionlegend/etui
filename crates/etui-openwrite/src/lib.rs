@@ -25,12 +25,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod controller;
 pub mod editor;
 pub mod fonts;
 pub mod ime;
 pub mod paint;
 pub mod units;
 
+pub use controller::EditorController;
 pub use editor::OpenWriteEditor;
 pub use fonts::FontBridge;
 pub use ime::ImeBridge;
