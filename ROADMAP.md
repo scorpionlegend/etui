@@ -424,6 +424,12 @@ Depends on: M1-M12.
 | Tooling (LSP, live preview/viewer, Figma workflow) | [~] (`etui-tools` check + minimal LSP diagnostics; `etui-viewer` preview; `docs/figma-workflow.md`) |
 | Additional render backends (skia/wgpu/femtovg) | [~] (workspace scaffolds: `etui-render-wgpu`/`femtovg`/`skia`; renderers not implemented) |
 | Broader platform targets (mobile/web/embedded) | [~] (`docs/platform-targets.md`; scaffolds web/android/iOS/embedded; implementations pending) |
+| Full `.etui` component semantics (reactive property bindings, markup states/transitions, reusable component API) | [ ] |
+| Model-driven controls parity (table/list/tree models, selection/editing/commands) | [ ] |
+| Dialog/overlay/popup/menu/drag-drop/accessibility polish | [ ] |
+| Real GPU backends + end-to-end damage/partial redraw + text/image caching | [ ] |
+| Full tooling parity (LSP hover/defs/rename/format/code actions, hot reload, Figma import) | [ ] |
+| Real web/mobile/embedded runtime + input/IME/clipboard parity | [ ] |
 
 ## Path to Slint-class apps (priority)
 
