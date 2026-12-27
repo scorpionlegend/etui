@@ -43,3 +43,20 @@ impl Platform for IosBackend {
         PlatformCapabilities { clipboard_text: false, ime: false, file_dialogs: false, multiple_windows: false, drag_drop: false }
     }
 }
+
+/// Host glue hooks (UIKit/AppDelegate/Swift layer implements these).
+pub trait IosGlue {
+    fn show_keyboard(&mut self) {}
+    fn hide_keyboard(&mut self) {}
+    fn set_clipboard_text(&mut self, _text: String) {}
+    fn get_clipboard_text(&mut self) -> Option<String> { None }
+    fn present_open_dialog(&mut self) {}
+    fn present_save_dialog(&mut self) {}
+}
+
+/// IME/text event bridge for iOS glue to call into ETUI.
+#[derive(Clone, Debug, Default)]
+pub struct IosImeState {
+    pub composing: bool,
+    pub marked_text: String,
+}

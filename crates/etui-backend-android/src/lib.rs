@@ -43,3 +43,20 @@ impl Platform for AndroidBackend {
         PlatformCapabilities { clipboard_text: false, ime: false, file_dialogs: false, multiple_windows: false, drag_drop: false }
     }
 }
+
+/// Host glue hooks (NDK/Activity/JNI layer implements these).
+pub trait AndroidGlue {
+    fn show_soft_input(&mut self) {}
+    fn hide_soft_input(&mut self) {}
+    fn set_clipboard_text(&mut self, _text: String) {}
+    fn get_clipboard_text(&mut self) -> Option<String> { None }
+    fn open_file_dialog(&mut self) {}
+    fn save_file_dialog(&mut self) {}
+}
+
+/// IME/text event bridge for Android glue to call into ETUI.
+#[derive(Clone, Debug, Default)]
+pub struct AndroidImeState {
+    pub composing: bool,
+    pub text: String,
+}
