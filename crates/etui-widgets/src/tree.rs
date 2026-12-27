@@ -42,6 +42,7 @@ pub struct WidgetTree {
     pointer_capture: Option<WidgetId>,
     hovered: Option<WidgetId>,
     accelerators: Vec<(Accelerator, WidgetId)>,
+    pending_damage: DamageRegion,
 }
 
 impl WidgetTree {
@@ -54,6 +55,7 @@ impl WidgetTree {
             pointer_capture: None,
             hovered: None,
             accelerators: Vec::new(),
+            pending_damage: DamageRegion::new(),
         }
     }
 
@@ -284,6 +286,7 @@ impl WidgetTree {
             damage.add(rect);
         }
 
+        self.pending_damage.union(&damage);
         DispatchOutcome {
             handled,
             redraw,
@@ -335,6 +338,7 @@ impl WidgetTree {
         {
             damage.add(rect);
         }
+        self.pending_damage.union(&damage);
         DispatchOutcome {
             handled,
             redraw: redraw || handled,
@@ -343,6 +347,12 @@ impl WidgetTree {
             focus_changed,
             cursor: ctx.cursor_request(),
         }
+    }
+
+    /// Takes and clears pending damage accumulated from dispatches.
+    #[must_use]
+    pub fn take_damage(&mut self) -> DamageRegion {
+        std::mem::take(&mut self.pending_damage)
     }
 
     /// Toggles blinking carets and returns the region that needs repainting.
@@ -354,6 +364,7 @@ impl WidgetTree {
         let mut damage = DamageRegion::new();
         if let Some(rect) = self.root.blink_caret() {
             damage.add(rect);
+            self.pending_damage.add(rect);
         }
         damage
     }

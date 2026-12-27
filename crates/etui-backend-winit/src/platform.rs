@@ -136,18 +136,19 @@ impl WinitApp<'_> {
                 tsf: self.tsf.as_ref(),
             };
             let mut ctx = PlatformCtx::new(&mut self.clipboard, &mut host);
-            self.app.redraw(&mut ctx, window)
+            self.app.redraw_with_damage(&mut ctx, window)
         };
 
         match result {
-            Ok(scene) => {
+            Ok((scene, damage)) => {
                 if let Some(win) = self.windows.get(&window) {
                     let size = win.size();
                     let scale = win.scale_factor();
                     let target = etui_render::renderer::RenderTarget::new(size, scale);
                     let mut renderer = etui_render_software::SoftwareRenderer::new();
                     if etui_render::renderer::Renderer::render(&mut renderer, &scene, &target).is_ok() {
-                        present_surface(win.winit_window(), renderer.surface(), None);
+                        let damage_rect = damage.bounds().map(|r| etui_core::geometry::Rect::new(r.x * scale, r.y * scale, r.width * scale, r.height * scale));
+                        present_surface(win.winit_window(), renderer.surface(), damage_rect);
                     }
                 }
                 if let Some(ime) = self.app.ime_context(window)

@@ -11,6 +11,7 @@ use etui_core::event::Event;
 use etui_core::id::WindowId;
 use etui_core::ime::ImeContext;
 use etui_render::scene::Scene;
+use etui_render::damage::DamageRegion;
 
 use crate::accessibility::AccessibilityAdapter;
 use crate::dialog::FileDialogOptions;
@@ -119,6 +120,16 @@ pub trait PlatformApp {
         ctx: &mut PlatformCtx<'_>,
         window: WindowId,
     ) -> Result<Scene, PlatformError>;
+
+    /// Like [`redraw`](Self::redraw) but also returns damage for partial present.
+    fn redraw_with_damage(
+        &mut self,
+        ctx: &mut PlatformCtx<'_>,
+        window: WindowId,
+    ) -> Result<(Scene, DamageRegion), PlatformError> {
+        let scene = self.redraw(ctx, window)?;
+        Ok((scene, DamageRegion::new()))
+    }
 
     /// The IME context the platform should push for a window, if any.
     fn ime_context(&mut self, window: WindowId) -> Option<ImeContext> {

@@ -114,6 +114,12 @@ impl Ui {
         self.tree.dispatch_accessibility(id, action, services)
     }
 
+    /// Takes accumulated damage reported by dispatch/blink since last call.
+    #[must_use]
+    pub fn take_damage(&mut self) -> etui_render::damage::DamageRegion {
+        self.tree.take_damage()
+    }
+
     /// Measures and arranges the interface using the installed text system.
     ///
     /// Panics if no text system was installed. Use [`Self::layout`] to pass one explicitly.
