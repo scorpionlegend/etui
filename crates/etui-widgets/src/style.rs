@@ -107,6 +107,19 @@ impl TokenSet {
         Self::from_theme(&Theme::dark())
     }
 
+    /// Material-inspired light tokens.
+    #[must_use]
+    pub fn material_light() -> Self { Self::from_theme(&Theme::material_light()) }
+    /// Material-inspired dark tokens.
+    #[must_use]
+    pub fn material_dark() -> Self { Self::from_theme(&Theme::material_dark()) }
+    /// Cupertino-inspired light tokens.
+    #[must_use]
+    pub fn cupertino_light() -> Self { Self::from_theme(&Theme::cupertino_light()) }
+    /// Cupertino-inspired dark tokens.
+    #[must_use]
+    pub fn cupertino_dark() -> Self { Self::from_theme(&Theme::cupertino_dark()) }
+
     /// Builds tokens from a concrete [`Theme`].
     #[must_use]
     pub fn from_theme(theme: &Theme) -> Self {
@@ -374,6 +387,30 @@ impl StyleSheet {
         sheet
     }
 
+    /// Material-style sheet (filled accent hover/pressed, visible focus border).
+    #[must_use]
+    pub fn material() -> Self {
+        let mut sheet = Self::new();
+        sheet.rule(StyleRule::new(StateSet::EMPTY).background(Token::Surface).text(Token::Text).with(Declaration::new(Property::Radius, Token::Radius)).with(Declaration::new(Property::Border, Token::Border)));
+        sheet.rule(StyleRule::new(State::Hovered.into()).background(Token::Accent).text(Token::AccentText));
+        sheet.rule(StyleRule::new(State::Pressed.into()).background(Token::Accent).text(Token::AccentText).with(Declaration::new(Property::Border, Token::Accent)));
+        sheet.rule(StyleRule::new(State::Focused.into()).with(Declaration::new(Property::Border, Token::Accent)));
+        sheet.rule(StyleRule::new(State::Disabled.into()).background(Token::Background).text(Token::MutedText).with(Declaration::new(Property::Border, Token::Border)));
+        sheet
+    }
+
+    /// Cupertino-style sheet (subtle borders, accent focus, rounded).
+    #[must_use]
+    pub fn cupertino() -> Self {
+        let mut sheet = Self::new();
+        sheet.rule(StyleRule::new(StateSet::EMPTY).background(Token::Surface).text(Token::Text).with(Declaration::new(Property::Radius, Token::Radius)).with(Declaration::new(Property::Border, Token::Border)));
+        sheet.rule(StyleRule::new(State::Hovered.into()).with(Declaration::new(Property::Border, Token::Accent)));
+        sheet.rule(StyleRule::new(State::Pressed.into()).background(Token::Accent).text(Token::AccentText));
+        sheet.rule(StyleRule::new(State::Focused.into()).with(Declaration::new(Property::Border, Token::Accent)));
+        sheet.rule(StyleRule::new(State::Disabled.into()).background(Token::Background).text(Token::MutedText));
+        sheet
+    }
+
     /// Appends a rule.
     pub fn rule(&mut self, rule: StyleRule) {
         self.rules.push(rule);
@@ -463,6 +500,27 @@ impl StyleTheme {
             sheet: StyleSheet::widget(),
             dark: true,
         }
+    }
+
+    /// Material-inspired light theme.
+    #[must_use]
+    pub fn material_light() -> Self {
+        Self { tokens: TokenSet::material_light(), sheet: StyleSheet::material(), dark: false }
+    }
+    /// Material-inspired dark theme.
+    #[must_use]
+    pub fn material_dark() -> Self {
+        Self { tokens: TokenSet::material_dark(), sheet: StyleSheet::material(), dark: true }
+    }
+    /// Cupertino-inspired light theme.
+    #[must_use]
+    pub fn cupertino_light() -> Self {
+        Self { tokens: TokenSet::cupertino_light(), sheet: StyleSheet::cupertino(), dark: false }
+    }
+    /// Cupertino-inspired dark theme.
+    #[must_use]
+    pub fn cupertino_dark() -> Self {
+        Self { tokens: TokenSet::cupertino_dark(), sheet: StyleSheet::cupertino(), dark: true }
     }
 
     /// A custom theme from application-provided tokens (palette/skin).

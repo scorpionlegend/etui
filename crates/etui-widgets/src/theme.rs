@@ -90,6 +90,78 @@ impl Theme {
     pub fn muted_text_style(&self) -> TextStyle {
         self.text_style().with_color(self.muted_text)
     }
+
+    /// Material-inspired light theme.
+    #[must_use]
+    pub fn material_light() -> Self {
+        Self {
+            background: Color::rgb(250, 248, 255),
+            surface: Color::rgb(255, 255, 255),
+            text: Color::rgb(28, 27, 31),
+            muted_text: Color::rgb(73, 69, 79),
+            accent: Color::rgb(103, 80, 164),
+            accent_text: Color::WHITE,
+            border: Color::rgb(202, 196, 208),
+            font_size: 14.0,
+            line_height: 20.0,
+            spacing: 8.0,
+            radius: 8.0,
+        }
+    }
+
+    /// Material-inspired dark theme.
+    #[must_use]
+    pub fn material_dark() -> Self {
+        Self {
+            background: Color::rgb(28, 27, 31),
+            surface: Color::rgb(44, 44, 48),
+            text: Color::rgb(230, 225, 229),
+            muted_text: Color::rgb(202, 196, 208),
+            accent: Color::rgb(208, 188, 255),
+            accent_text: Color::rgb(56, 30, 114),
+            border: Color::rgb(73, 69, 79),
+            font_size: 14.0,
+            line_height: 20.0,
+            spacing: 8.0,
+            radius: 8.0,
+        }
+    }
+
+    /// Cupertino-inspired light theme.
+    #[must_use]
+    pub fn cupertino_light() -> Self {
+        Self {
+            background: Color::rgb(242, 242, 247),
+            surface: Color::WHITE,
+            text: Color::rgb(28, 28, 30),
+            muted_text: Color::rgb(142, 142, 147),
+            accent: Color::rgb(0, 122, 255),
+            accent_text: Color::WHITE,
+            border: Color::rgb(209, 209, 214),
+            font_size: 14.0,
+            line_height: 20.0,
+            spacing: 8.0,
+            radius: 10.0,
+        }
+    }
+
+    /// Cupertino-inspired dark theme.
+    #[must_use]
+    pub fn cupertino_dark() -> Self {
+        Self {
+            background: Color::rgb(28, 28, 30),
+            surface: Color::rgb(44, 44, 46),
+            text: Color::rgb(242, 242, 247),
+            muted_text: Color::rgb(142, 142, 147),
+            accent: Color::rgb(10, 132, 255),
+            accent_text: Color::WHITE,
+            border: Color::rgb(72, 72, 74),
+            font_size: 14.0,
+            line_height: 20.0,
+            spacing: 8.0,
+            radius: 10.0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -102,5 +174,15 @@ mod tests {
         assert_eq!(light.text_style().size, light.font_size);
         assert_eq!(light.muted_text_style().color, light.muted_text);
         assert_ne!(Theme::dark().background, light.background);
+    }
+
+    #[test]
+    fn material_and_cupertino_presets_differ() {
+        let m = Theme::material_light();
+        let c = Theme::cupertino_light();
+        assert_ne!(m.accent, c.accent);
+        assert_ne!(m.radius, c.radius);
+        assert_ne!(Theme::material_dark().background, Theme::material_light().background);
+        assert_ne!(Theme::cupertino_dark().background, Theme::cupertino_light().background);
     }
 }
