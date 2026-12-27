@@ -404,8 +404,8 @@ Depends on: M1-M12.
 
 | Item | Status |
 | --- | --- |
-| Finish publishing remaining v0.1.1 crates (`etui`, `etui-backend-winit`, `etui-markup`, `etui-openwrite`) | [ ] |
-| Decide release for post-tag backend render/present fix (`cd6d888`: v0.1.2 or retag) | [ ] |
+| Publish v0.1.2 crates to crates.io (in dependency order) | [ ] |
+| Decide release for post-tag backend render/present fix (`cd6d888`: v0.1.2 or retag) | [x] (v0.1.2) |
 | RustCraft ETUI runtime wiring (WidgetTree dispatch, redraw loop, cursor/IME/focus apply) | [ ] |
 | RustCraft panel-by-panel port (model picker, chat, bottom panel, menu/editor/dialogs) | [ ] |
 | Backend present path cross-platform + damage/partial present (`softbuffer`/native) | [ ] |
