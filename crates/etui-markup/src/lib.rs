@@ -18,6 +18,7 @@
 
 pub mod ast;
 pub mod bindings;
+pub mod components;
 pub mod lower;
 pub mod parser;
 pub mod registry;
@@ -25,6 +26,7 @@ pub mod span;
 
 pub use ast::{Attribute, AttributeValue, BindingRef, Comment, Document, Element, Node, Text};
 pub use bindings::{BindingValue, Bindings};
+pub use components::{ComponentDef, ComponentLibrary};
 pub use lower::{LowerResult, lower, lower_with_bindings, parse_color};
 pub use parser::{Error, ParseResult, parse};
 pub use registry::{

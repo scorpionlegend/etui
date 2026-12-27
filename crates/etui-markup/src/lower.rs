@@ -166,8 +166,8 @@ impl<'a> Lowerer<'a> {
             self.lower_for(element, out);
             return;
         }
-        if name == "let" {
-            // <let> is handled as a local binding by parent scopes; standalone it's a no-op.
+        if name == "let" || name == "states" || name == "state" || name == "transition" || name == "property" || name == "prop" {
+            // Declarative metadata / local declarations handled by component/state passes.
             return;
         }
 
@@ -332,7 +332,7 @@ impl<'a> Lowerer<'a> {
         // defaults from <prop name="..." default="..."/>
         for node in &def.children {
             if let Node::Element(child) = node {
-                if kebab_case(&child.name) == "prop" {
+                if matches!(kebab_case(&child.name).as_str(), "prop" | "property") {
                     if let Some(pname) = child.string("name") {
                         let pname = kebab_case(&pname);
                         if self.bindings.and_then(|b| b.get(&[pname.clone()])).is_none() && overlay.get(&[pname.clone()]).is_none() {
@@ -372,7 +372,7 @@ impl<'a> Lowerer<'a> {
         for node in &def.children {
             if let Node::Element(child) = node {
                 let cname = kebab_case(&child.name);
-                if cname == "prop" { continue; }
+                if cname == "prop" || cname == "property" || cname == "states" || cname == "state" || cname == "transition" { continue; }
                 inner.lower_element_into(child, out);
             }
         }
