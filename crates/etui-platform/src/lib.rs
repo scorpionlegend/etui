@@ -7,11 +7,13 @@
 #![forbid(unsafe_code)]
 
 pub mod accessibility;
+pub mod capabilities;
 pub mod dialog;
 pub mod platform;
 pub mod window;
 
 pub use accessibility::AccessibilityAdapter;
+pub use capabilities::PlatformCapabilities;
 pub use dialog::{FileDialogOptions, FileFilter};
 pub use platform::{Platform, PlatformApp, PlatformCtx, WindowHost};
 pub use window::{CursorIcon, MonitorInfo, PlatformError, WindowBackend, WindowOptions};

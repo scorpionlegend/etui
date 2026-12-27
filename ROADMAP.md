@@ -429,7 +429,7 @@ Depends on: M1-M12.
 | Dialog/overlay/popup/menu/drag-drop/accessibility polish | [~] (Widget drag_drop hook + node dispatch fallback, existing DropTarget/dialog/menu primitives; more popup/menu/a11y polish pending) |
 | Real GPU backends + end-to-end damage/partial redraw + text/image caching | [~] (damage plumbed tree->Ui->PlatformApp::redraw_with_damage->winit partial present; renderer still full-frame software; GPU backends/caching pending) |
 | Full tooling parity (LSP hover/defs/rename/format/code actions, hot reload, Figma import) | [~] (etui-tools: diagnostics/completion/hover/documentSymbol + declared def/refs/rename/codeAction endpoints, tokens import; viewer reloads on file change; full semantic LSP/real watcher/Figma component import pending) |
-| Real web/mobile/embedded runtime + input/IME/clipboard parity | [ ] |
+| Real web/mobile/embedded runtime + input/IME/clipboard parity | [~] (platform capability API + web/android/iOS/embedded scaffolds/stubs; real runtimes/input/IME/clipboard parity pending) |
 
 ## Path to Slint-class apps (priority)
 

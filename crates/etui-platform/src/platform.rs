@@ -142,4 +142,9 @@ pub trait PlatformApp {
 pub trait Platform {
     /// Runs the event loop until it exits.
     fn run(&mut self, app: &mut dyn PlatformApp) -> Result<(), PlatformError>;
+
+    /// Reports backend runtime capabilities.
+    fn capabilities(&self) -> crate::capabilities::PlatformCapabilities {
+        crate::capabilities::PlatformCapabilities::default()
+    }
 }
