@@ -925,6 +925,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "etui-render-femtovg"
+version = "0.1.2"
+dependencies = [
+ "etui-core",
+ "etui-render",
+]
+
+[[package]]
+name = "etui-render-skia"
+version = "0.1.2"
+dependencies = [
+ "etui-core",
+ "etui-render",
+]
+
+[[package]]
 name = "etui-render-software"
 version = "0.1.2"
 dependencies = [
@@ -933,6 +949,14 @@ dependencies = [
  "etui-text",
  "etui-widgets",
  "ttf-parser",
+]
+
+[[package]]
+name = "etui-render-wgpu"
+version = "0.1.2"
+dependencies = [
+ "etui-core",
+ "etui-render",
 ]
 
 [[package]]

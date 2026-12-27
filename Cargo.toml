@@ -15,6 +15,9 @@ members = [
     "crates/etui-widgets",
     "crates/etui-tools",
     "crates/etui-viewer",
+    "crates/etui-render-wgpu",
+    "crates/etui-render-femtovg",
+    "crates/etui-render-skia",
     "crates/rustcraft-app",
 ]
 
