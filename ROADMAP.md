@@ -417,7 +417,7 @@ Depends on: M1-M12.
 | --- | --- |
 | Grid layout (basic fixed-column) | [x] (`etui-widgets::Grid`) |
 | Grid spanning/auto sizing + responsive layout helpers | [x] (`Grid::auto`/`auto_columns`, `GridCell` spans) |
-| `.etui` bindings/properties/callbacks/states/`for` loops (reactive markup) | [ ] |
+| `.etui` bindings/properties/callbacks/states/`for` loops (reactive markup) | [x] (`lower_with_bindings`, `Bindings`/callbacks, `visible`/`when`/`if`/`else`, `<for each in>`) |
 | Declarative states/transitions/animations | [ ] |
 | Standard widget parity (slider, spinbox, line edit, table, dialogs, etc.) | [ ] |
 | Style/component system (Material/Cupertino-like themes) | [ ] |

@@ -17,13 +17,15 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+pub mod bindings;
 pub mod lower;
 pub mod parser;
 pub mod registry;
 pub mod span;
 
 pub use ast::{Attribute, AttributeValue, BindingRef, Comment, Document, Element, Node, Text};
-pub use lower::{LowerResult, lower, parse_color};
+pub use bindings::{BindingValue, Bindings};
+pub use lower::{LowerResult, lower, lower_with_bindings, parse_color};
 pub use parser::{Error, ParseResult, parse};
 pub use registry::{
     AttributeDef, ChildPolicy, ElementDef, Registry, ValueKind, kebab_case,

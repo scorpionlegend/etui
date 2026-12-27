@@ -26,6 +26,7 @@ use etui::widgets::{
 };
 
 use crate::ast::{Attribute, AttributeValue, Document, Element, Node};
+use crate::bindings::{BindingValue, Bindings};
 use crate::parser::Error;
 use crate::registry::{Registry, ValueKind, kebab_case};
 
@@ -49,17 +50,29 @@ impl LowerResult {
 /// Lowers every top-level element of `document` to a widget.
 #[must_use]
 pub fn lower(document: &Document, registry: &Registry) -> LowerResult {
+    lower_impl(document, registry, None)
+}
+
+/// Lowers every top-level element of `document` using host-provided bindings.
+///
+/// Bindings resolve `@name` references in attributes, provide callback handlers
+/// (e.g. `on-press="@save"`), and supply lists for `<for each="..." in="@...">`.
+#[must_use]
+pub fn lower_with_bindings(document: &Document, registry: &Registry, bindings: &Bindings) -> LowerResult {
+    lower_impl(document, registry, Some(bindings))
+}
+
+fn lower_impl(document: &Document, registry: &Registry, bindings: Option<&Bindings>) -> LowerResult {
     let mut lowerer = Lowerer {
         registry,
         errors: Vec::new(),
+        bindings,
     };
     let mut roots = Vec::new();
     for node in &document.nodes {
         match node {
             Node::Element(element) => {
-                if let Some(widget) = lowerer.lower_element(element) {
-                    roots.push(widget);
-                }
+                lowerer.lower_element_into(element, &mut roots);
             }
             Node::Text(text) => lowerer.error(
                 "text is only allowed inside elements",
@@ -117,6 +130,7 @@ pub fn parse_color(text: &str) -> Option<Color> {
 struct Lowerer<'a> {
     registry: &'a Registry,
     errors: Vec<Error>,
+    bindings: Option<&'a Bindings>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -124,31 +138,72 @@ impl<'a> Lowerer<'a> {
         self.errors.push(Error::new(message, span));
     }
 
-    fn lower_element(&mut self, element: &Element) -> Option<WidgetNode> {
+
+    fn lower_element_into(&mut self, element: &Element, out: &mut Vec<WidgetNode>) {
         let name = kebab_case(&element.name);
+
+        // Structural/control-flow elements.
+        if name == "if" {
+            self.lower_if(element, out);
+            return;
+        }
+        if name == "for" {
+            self.lower_for(element, out);
+            return;
+        }
+        if name == "let" {
+            // <let> is handled as a local binding by parent scopes; standalone it's a no-op.
+            return;
+        }
+
+        // Visibility condition.
+        if let Some(attr) = attribute(element, "visible") {
+            match self.boolean_attr(attr, element, "visible") {
+                Some(false) => return,
+                Some(true) => {}
+                None => {} // diagnostic already emitted
+            }
+        }
+        if let Some(attr) = attribute(element, "when") {
+            match self.boolean_attr(attr, element, "when") {
+                Some(false) => return,
+                Some(true) => {}
+                None => {}
+            }
+        }
+
         let Some(definition) = self.registry.element(&name) else {
             self.error(
                 format!("unknown element `{}`", element.name),
                 element.name_span,
             );
-            return None;
+            return;
         };
 
-        // Attribute names must exist in the registry.
+        // Attribute names must exist in the registry (allow common control attrs).
         for attribute in &element.attributes {
             let attribute_name = kebab_case(&attribute.name);
+            if matches!(attribute_name.as_str(), "visible" | "when" | "on-press" | "on-click") {
+                continue;
+            }
             match definition.attribute_named(&attribute_name) {
                 Some(expected) => {
                     if let Some(value) = &attribute.value
                         && !accepts(expected.kind, value)
                     {
-                        self.error(
-                            format!(
-                                "attribute `{attribute_name}` on `{name}` expects {}, got {value:?}",
-                                kind_name(expected.kind)
-                            ),
-                            attribute.span,
-                        );
+                        // Allow binding refs when we have a binding context; they'll be validated at resolve time.
+                        let binding_ok = matches!(value, AttributeValue::Binding(_)) && self.bindings.is_some();
+                        let quoted_binding_ok = self.bindings.is_some()
+                            && matches!(value, AttributeValue::String(s) if crate::ast::BindingRef::parse(s).is_some());
+                        if !binding_ok && !quoted_binding_ok {
+                            self.error(
+                                format!(
+                                    "attribute `{attribute_name}` on `{name}` expects {}, got {value:?}",
+                                    kind_name(expected.kind)
+                                ),
+                                attribute.span,
+                            );
+                        }
                     }
                 }
                 None => self.error(
@@ -183,19 +238,103 @@ impl<'a> Lowerer<'a> {
         }
 
         let children = self.lower_children(element);
-        self.build(element, &name, children)
+        if let Some(widget) = self.build(element, &name, children) {
+            out.push(widget);
+        }
     }
 
     fn lower_children(&mut self, element: &Element) -> Vec<WidgetNode> {
         let mut children = Vec::new();
         for node in &element.children {
-            if let Node::Element(child) = node
-                && let Some(widget) = self.lower_element(child)
-            {
-                children.push(widget);
+            if let Node::Element(child) = node {
+                self.lower_element_into(child, &mut children);
             }
         }
         children
+    }
+
+    fn lower_if(&mut self, element: &Element, out: &mut Vec<WidgetNode>) {
+        let cond = attribute(element, "when")
+            .and_then(|a| self.boolean_attr(a, element, "when"))
+            .unwrap_or(false);
+        if cond {
+            for node in &element.children {
+                if let Node::Element(child) = node {
+                    self.lower_element_into(child, out);
+                }
+            }
+        } else {
+            // else branch: <else> child
+            for node in &element.children {
+                if let Node::Element(child) = node && kebab_case(&child.name) == "else" {
+                    for n in &child.children {
+                        if let Node::Element(c) = n { self.lower_element_into(c, out); }
+                    }
+                }
+            }
+        }
+    }
+
+    fn lower_for(&mut self, element: &Element, out: &mut Vec<WidgetNode>) {
+        let Some(each_attr) = attribute(element, "each") else {
+            self.error("`<for>` requires an `each` attribute", element.name_span);
+            return;
+        };
+        let Some(in_attr) = attribute(element, "in") else {
+            self.error("`<for>` requires an `in` attribute", element.name_span);
+            return;
+        };
+        let each = match &each_attr.value {
+            Some(AttributeValue::String(s)) => s.clone(),
+            _ => { self.error("`each` must be a string name", each_attr.span); return; }
+        };
+        let index_name = attribute(element, "index").and_then(|a| match &a.value {
+            Some(AttributeValue::String(s)) => Some(s.clone()),
+            _ => None,
+        });
+        let list = match &in_attr.value {
+            Some(AttributeValue::Binding(b)) => self.resolve_binding(b),
+            Some(AttributeValue::String(s)) => crate::ast::BindingRef::parse(s).as_ref().and_then(|b| self.resolve_binding(b)),
+            _ => { self.error("`in` must be a binding reference like @items", in_attr.span); return; }
+        };
+        let Some(BindingValue::List(items)) = list else {
+            self.error("`in` binding must resolve to a list", in_attr.span);
+            return;
+        };
+        let items = items.clone();
+        for (i, item_scope) in items.iter().enumerate() {
+            let mut overlay = Bindings::new();
+            // expose as @each.field and also merge fields directly for convenience (@field)
+            overlay.insert(each.clone(), BindingValue::Object(item_scope.clone()));
+            let merged_item = match self.bindings {
+                Some(base) => base.child(item_scope),
+                None => item_scope.clone(),
+            };
+            // direct fields from item scope
+            overlay = merged_item.child(&overlay);
+            if let Some(idx_name) = &index_name {
+                overlay.insert(idx_name.clone(), i as f32);
+            }
+            let merged = match self.bindings {
+                Some(base) => base.child(&overlay),
+                None => overlay,
+            };
+            let mut inner = Lowerer { registry: self.registry, errors: Vec::new(), bindings: Some(&merged) };
+            for node in &element.children {
+                if let Node::Element(child) = node {
+                    inner.lower_element_into(child, out);
+                }
+            }
+            self.errors.extend(inner.errors);
+        }
+    }
+
+    fn resolve_binding(&self, binding: &crate::ast::BindingRef) -> Option<BindingValue> {
+        self.bindings?.get(&binding.path).cloned()
+    }
+
+    fn resolve_callback(&self, name: &str) -> Option<std::sync::Arc<dyn Fn() + Send + Sync>> {
+        self.bindings?.get_callback(name)
     }
 
     fn build(
@@ -354,7 +493,24 @@ impl<'a> Lowerer<'a> {
                     .or_else(|| Some(element.text()).filter(|text| !text.is_empty()))
                     .unwrap_or_default();
                 let enabled = self.boolean(element, "enabled").unwrap_or(true);
-                WidgetNode::new(Button::new(label).enabled(enabled))
+                let mut button = Button::new(label).enabled(enabled);
+                if let Some(cb_attr) = attribute(element, "on-press").or_else(|| attribute(element, "on-click")) {
+                    let binding = match &cb_attr.value {
+                        Some(AttributeValue::Binding(b)) => Some(b.clone()),
+                        Some(AttributeValue::String(s)) => crate::ast::BindingRef::parse(s),
+                        _ => None,
+                    };
+                    if let Some(binding) = binding {
+                        if let Some(cb) = self.resolve_callback(&binding.path.join(".")) {
+                            button = button.on_click(move || cb());
+                        } else {
+                            self.error(format!("unresolved callback binding `{}`", binding.as_reference()), cb_attr.span);
+                        }
+                    } else {
+                        self.error("on-press expects a binding reference like @handler", cb_attr.span);
+                    }
+                }
+                WidgetNode::new(button)
             }
             "text-input" => {
                 let mut input = TextInput::new();
@@ -506,16 +662,63 @@ impl<'a> Lowerer<'a> {
 
     // -- typed attribute helpers -------------------------------------------
 
+    fn boolean_attr(&mut self, attr: &Attribute, element: &Element, name: &str) -> Option<bool> {
+        match &attr.value {
+            Some(AttributeValue::Boolean(value)) => Some(*value),
+            Some(AttributeValue::Binding(binding)) => {
+                match self.resolve_binding(binding) {
+                    Some(BindingValue::Bool(v)) => Some(v),
+                    Some(other) => { self.error(format!("binding `{}` expected bool, got {:?}", binding.as_reference(), other), attr.span); None }
+                    None if self.bindings.is_none() => { self.error(format!("binding `{}` needs a binding-aware lowering context", binding.as_reference()), attr.span); None }
+                    None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attr.span); None }
+                }
+            }
+            Some(AttributeValue::String(text)) => {
+                if self.bindings.is_some() {
+                    if let Some(binding) = crate::ast::BindingRef::parse(text) {
+                        return match self.resolve_binding(&binding) {
+                            Some(BindingValue::Bool(v)) => Some(v),
+                            Some(other) => { self.error(format!("binding `{}` expected bool, got {:?}", binding.as_reference(), other), attr.span); None }
+                            None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attr.span); None }
+                        };
+                    }
+                }
+                match text.as_str() {
+                    "true" => Some(true), "false" => Some(false),
+                    _ => { self.error(format!("attribute `{name}` on `{}` expects a boolean, got \"{text}\"", element.name), attr.span); None }
+                }
+            }
+            None => Some(true),
+            Some(other) => { self.error(format!("attribute `{name}` on `{}` expects a boolean, got {other:?}", element.name), attr.span); None }
+        }
+    }
+
     fn string(&mut self, element: &Element, name: &str) -> Option<String> {
         let attribute = attribute(element, name)?;
         match &attribute.value {
-            Some(AttributeValue::String(text)) => Some(text.clone()),
+            Some(AttributeValue::String(text)) => {
+                if self.bindings.is_some() {
+                    if let Some(binding) = crate::ast::BindingRef::parse(text) {
+                        return match self.resolve_binding(&binding) {
+                            Some(BindingValue::String(s)) => Some(s),
+                            Some(BindingValue::Number(n)) => Some(n.to_string()),
+                            Some(BindingValue::Bool(b)) => Some(b.to_string()),
+                            Some(other) => { self.error(format!("binding `{}` cannot be used as string: {:?}", binding.as_reference(), other), attribute.span); None }
+                            None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attribute.span); None }
+                        };
+                    }
+                }
+                Some(text.clone())
+            }
             Some(AttributeValue::Binding(binding)) => {
-                self.error(
-                    format!("binding `{}` needs a binding-aware lowering context", binding.as_reference()),
-                    attribute.span,
-                );
-                None
+                match self.resolve_binding(binding) {
+                    Some(BindingValue::String(s)) => Some(s),
+                    Some(BindingValue::Number(n)) => Some(n.to_string()),
+                    Some(BindingValue::Bool(b)) => Some(b.to_string()),
+                    Some(other) => { self.error(format!("binding `{}` cannot be used as string: {:?}", binding.as_reference(), other), attribute.span); None }
+                    None if self.bindings.is_none() => { self.error(format!("binding `{}` needs a binding-aware lowering context", binding.as_reference()), attribute.span); None }
+                    None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attribute.span); None }
+                }
             }
             Some(other) => {
                 self.error(
@@ -553,27 +756,39 @@ impl<'a> Lowerer<'a> {
         match &attribute.value {
             Some(AttributeValue::Number(number)) => Some(*number),
             Some(AttributeValue::Binding(binding)) => {
-                self.error(
-                    format!("binding `{}` needs a binding-aware lowering context", binding.as_reference()),
-                    attribute.span,
-                );
-                None
+                match self.resolve_binding(binding) {
+                    Some(BindingValue::Number(n)) => Some(n),
+                    Some(other) => { self.error(format!("binding `{}` expected number, got {:?}", binding.as_reference(), other), attribute.span); None }
+                    None if self.bindings.is_none() => { self.error(format!("binding `{}` needs a binding-aware lowering context", binding.as_reference()), attribute.span); None }
+                    None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attribute.span); None }
+                }
             }
             // Quoted values are strings in the markup model, but a widget
             // property expecting a number accepts `spacing="8"`.
-            Some(AttributeValue::String(text)) => match text.parse::<f32>() {
-                Ok(number) if number.is_finite() => Some(number),
-                _ => {
-                    self.error(
-                        format!(
-                            "attribute `{name}` on `{}` expects a number, got \"{text}\"",
-                            element.name
-                        ),
-                        attribute.span,
-                    );
-                    None
+            Some(AttributeValue::String(text)) => {
+                if self.bindings.is_some() {
+                    if let Some(binding) = crate::ast::BindingRef::parse(text) {
+                        return match self.resolve_binding(&binding) {
+                            Some(BindingValue::Number(n)) => Some(n),
+                            Some(other) => { self.error(format!("binding `{}` expected number, got {:?}", binding.as_reference(), other), attribute.span); None }
+                            None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attribute.span); None }
+                        };
+                    }
                 }
-            },
+                match text.parse::<f32>() {
+                    Ok(number) if number.is_finite() => Some(number),
+                    _ => {
+                        self.error(
+                            format!(
+                                "attribute `{name}` on `{}` expects a number, got \"{text}\"",
+                                element.name
+                            ),
+                            attribute.span,
+                        );
+                        None
+                    }
+                }
+            }
             Some(other) => {
                 self.error(
                     format!(
@@ -599,26 +814,38 @@ impl<'a> Lowerer<'a> {
         match &attribute.value {
             Some(AttributeValue::Boolean(value)) => Some(*value),
             Some(AttributeValue::Binding(binding)) => {
-                self.error(
-                    format!("binding `{}` needs a binding-aware lowering context", binding.as_reference()),
-                    attribute.span,
-                );
-                None
-            }
-            Some(AttributeValue::String(text)) => match text.as_str() {
-                "true" => Some(true),
-                "false" => Some(false),
-                _ => {
-                    self.error(
-                        format!(
-                            "attribute `{name}` on `{}` expects a boolean, got \"{text}\"",
-                            element.name
-                        ),
-                        attribute.span,
-                    );
-                    None
+                match self.resolve_binding(binding) {
+                    Some(BindingValue::Bool(v)) => Some(v),
+                    Some(other) => { self.error(format!("binding `{}` expected bool, got {:?}", binding.as_reference(), other), attribute.span); None }
+                    None if self.bindings.is_none() => { self.error(format!("binding `{}` needs a binding-aware lowering context", binding.as_reference()), attribute.span); None }
+                    None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attribute.span); None }
                 }
-            },
+            }
+            Some(AttributeValue::String(text)) => {
+                if self.bindings.is_some() {
+                    if let Some(binding) = crate::ast::BindingRef::parse(text) {
+                        return match self.resolve_binding(&binding) {
+                            Some(BindingValue::Bool(v)) => Some(v),
+                            Some(other) => { self.error(format!("binding `{}` expected bool, got {:?}", binding.as_reference(), other), attribute.span); None }
+                            None => { self.error(format!("unresolved binding `{}`", binding.as_reference()), attribute.span); None }
+                        };
+                    }
+                }
+                match text.as_str() {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => {
+                        self.error(
+                            format!(
+                                "attribute `{name}` on `{}` expects a boolean, got \"{text}\"",
+                                element.name
+                            ),
+                            attribute.span,
+                        );
+                        None
+                    }
+                }
+            }
             Some(other) => {
                 self.error(
                     format!(
