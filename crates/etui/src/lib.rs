@@ -64,7 +64,7 @@ pub mod prelude {
         ShapedText, SimpleTextSystem, TextMetrics, TextStyle, TextSystem,
     };
     pub use etui_widgets::{
-        Align, Border, Button, Checkbox, CodeEditor, Column, ComboBox, Diagnostic, DataTable, TableModel, VecTableModel, DispatchOutcome, EventCtx, EventServices, FormField, Grid, GridCell, GridColumns, Image, Label,
+        Align, Border, Button, Checkbox, CodeEditor, Column, ComboBox, Diagnostic, DataTable, TableModel, VecTableModel, ListModel, VecListModel, ListItem, TreeModel, ModelCommand, ModelList, ModelTreeView, DispatchOutcome, EventCtx, EventServices, FormField, Grid, GridCell, GridColumns, Image, Label,
         LayoutCtx, MeasureCtx, MediaPlaceholder, MenuBar, NavRail, Orientation, PaintCtx, Panel, ProgressBar, RadioButton, Row, Slider, SpinBox, Separator, Spinner, Stack, Switch, TextArea, TextInput, Theme, Tooltip,
         AlertDialog, ConfirmDialog, FilePickerField, field_row, form_section, nav_shell, Widget, WidgetNode, WidgetTree, StateDef, StateMachine, TransitionSpec,
     };
