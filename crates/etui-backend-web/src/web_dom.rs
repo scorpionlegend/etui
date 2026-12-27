@@ -4,6 +4,10 @@
 use wasm_bindgen::JsCast;
 #[cfg(feature = "web-dom")]
 use wasm_bindgen::prelude::*;
+#[cfg(feature = "web-dom")]
+use std::cell::RefCell;
+#[cfg(feature = "web-dom")]
+use std::rc::Rc;
 
 #[cfg(feature = "web-dom")]
 use etui_core::event::{Event, PointerButton, PointerEvent, PointerKind};
@@ -41,4 +45,67 @@ pub fn pointer_event_from_mouse(e: &web_sys::MouseEvent, kind: PointerKind) -> E
         _ => None,
     };
     Event::Pointer(p)
+}
+
+#[cfg(feature = "web-dom")]
+type DomClosure = Closure<dyn FnMut(web_sys::Event)>;
+
+#[cfg(feature = "web-dom")]
+pub struct DomListeners {
+    target: web_sys::EventTarget,
+    entries: Vec<(String, DomClosure)>,
+}
+
+#[cfg(feature = "web-dom")]
+impl DomListeners {
+    pub fn detach(mut self) -> Result<(), JsValue> {
+        for (name, cb) in self.entries.drain(..) {
+            self.target.remove_event_listener_with_callback(&name, cb.as_ref().unchecked_ref())?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "web-dom")]
+impl Drop for DomListeners {
+    fn drop(&mut self) {
+        for (name, cb) in self.entries.drain(..) {
+            let _ = self.target.remove_event_listener_with_callback(&name, cb.as_ref().unchecked_ref());
+        }
+    }
+}
+
+/// Attaches basic mouse listeners to a canvas and forwards ETUI events.
+#[cfg(feature = "web-dom")]
+pub fn attach_canvas_pointer_listeners(
+    canvas_id: &str,
+    sink: Rc<RefCell<dyn FnMut(Event)>>,
+) -> Result<DomListeners, JsValue> {
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    let doc = window.document().ok_or_else(|| JsValue::from_str("no document"))?;
+    let canvas: web_sys::HtmlCanvasElement = doc
+        .get_element_by_id(canvas_id)
+        .ok_or_else(|| JsValue::from_str("canvas not found"))?
+        .dyn_into()?;
+    let target: web_sys::EventTarget = canvas.clone().into();
+    let mut entries: Vec<(String, DomClosure)> = Vec::new();
+
+    let mut add = |name: &str, kind: PointerKind| -> Result<(), JsValue> {
+        let sink = sink.clone();
+        let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            if let Ok(me) = e.dyn_into::<web_sys::MouseEvent>() {
+                (sink.borrow_mut())(pointer_event_from_mouse(&me, kind));
+            }
+        });
+        target.add_event_listener_with_callback(name, cb.as_ref().unchecked_ref())?;
+        entries.push((name.to_string(), cb));
+        Ok(())
+    };
+
+    add("mousedown", PointerKind::Down)?;
+    add("mousemove", PointerKind::Move)?;
+    add("mouseup", PointerKind::Up)?;
+    add("mouseleave", PointerKind::Leave)?;
+
+    Ok(DomListeners { target, entries })
 }
