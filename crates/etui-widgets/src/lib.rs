@@ -58,7 +58,7 @@ pub use code_editor::{CodeEditor, Diagnostic, SyntaxKind};
 pub use combo_box::ComboBox;
 pub use dialog::Dialog;
 pub use dialog_flow::{alert_dialog, confirm_dialog, file_picker_row};
-pub use data_table::{DataTable, SortState, TableModel, VecTableModel};
+pub use data_table::{CellValue, ColumnKind, DataTable, SortState, TableColumn, TableModel, VecTableModel};
 pub use drop::DropTarget;
 pub use form_field::FormField;
 pub use grid::{Grid, GridCell, GridColumns};
