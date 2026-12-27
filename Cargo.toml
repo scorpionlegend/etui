@@ -20,6 +20,8 @@ members = [
     "crates/etui-render-skia",
     "crates/etui-backend-web",
     "crates/etui-backend-android",
+    "crates/etui-backend-ios",
+    "crates/etui-backend-embedded",
     "crates/rustcraft-app",
 ]
 

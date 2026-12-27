@@ -423,7 +423,7 @@ Depends on: M1-M12.
 | Style/component system (Material/Cupertino-like themes) | [x] (`Theme`/`TokenSet`/`StyleSheet`/`StyleTheme` Material + Cupertino presets) |
 | Tooling (LSP, live preview/viewer, Figma workflow) | [~] (`etui-tools` check + minimal LSP diagnostics; `etui-viewer` preview; `docs/figma-workflow.md`) |
 | Additional render backends (skia/wgpu/femtovg) | [~] (workspace scaffolds: `etui-render-wgpu`/`femtovg`/`skia`; renderers not implemented) |
-| Broader platform targets (mobile/web/embedded) | [~] (`docs/platform-targets.md`; scaffolds `etui-backend-web`/`etui-backend-android`; implementations pending) |
+| Broader platform targets (mobile/web/embedded) | [~] (`docs/platform-targets.md`; scaffolds web/android/iOS/embedded; implementations pending) |
 
 ## Path to Slint-class apps (priority)
 
@@ -433,7 +433,7 @@ Depends on: M1-M12.
 | Reactive/declarative component model in `.etui` (properties/bindings, callbacks, states/transitions, reusable components) | [~] (bindings/callbacks/if/for + reusable `<component>` defs, props/defaults, `<slot/>`; markup state/transition declarations still pending) |
 | Production GPU renderer backend (wgpu/Skia/femtovg) + damage/partial redraw + text/image performance | [~] (damage-region plumbing exists; Windows winit present supports damage-rect blit; GPU backends still scaffold-only) |
 | Tooling parity foundation (full LSP features, live preview/hot reload, Figma token/component import) | [~] (`etui-tools` check/lsp diagnostics+completion, tokens JSON import; `etui-viewer` reload-on-change; full LSP/hot-reload/Figma import pending) |
-| Cross-platform runtime parity (web/mobile/embedded backends + input/IME/clipboard parity) | [ ] |
+| Cross-platform runtime parity (web/mobile/embedded backends + input/IME/clipboard parity) | [~] (scaffolds for web/android/iOS/embedded + target doc; runtime/input/IME/clipboard parity not implemented) |
 
 ## Cross-cutting tracks
 

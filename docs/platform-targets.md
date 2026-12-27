@@ -8,6 +8,8 @@ ETUI currently targets desktop first (winit backend). Broader targets are tracke
 ## Scaffolds added
 - `etui-backend-web` (wasm/web) - scaffold crate, backend not implemented.
 - `etui-backend-android` - scaffold crate, backend not implemented.
+- `etui-backend-ios` - scaffold crate, backend not implemented.
+- `etui-backend-embedded` (framebuffer/embedded) - scaffold crate, backend not implemented.
 
 ## Next steps
 - **Web**: implement `Platform`/`WindowBackend` on wasm (winit web or custom DOM/canvas), canvas/WebGPU renderer integration, text/clipboard/IME bindings.

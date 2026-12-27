@@ -869,6 +869,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "etui-backend-embedded"
+version = "0.1.2"
+dependencies = [
+ "etui-core",
+ "etui-platform",
+]
+
+[[package]]
+name = "etui-backend-ios"
+version = "0.1.2"
+dependencies = [
+ "etui-core",
+ "etui-platform",
+]
+
+[[package]]
 name = "etui-backend-web"
 version = "0.1.2"
 dependencies = [
