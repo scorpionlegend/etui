@@ -144,6 +144,11 @@ impl WidgetNode {
     /// Dispatches an event to this node's widget.
     pub fn dispatch(&mut self, ctx: &mut EventCtx<'_>, event: &Event) -> EventResult {
         ctx.rect = self.rect;
+        if let Event::DragDrop(dd) = event {
+            let r = self.widget.drag_drop(ctx, &mut self.children, dd);
+            if r.handled { return r; }
+            return self.widget.event(ctx, &mut self.children, event);
+        }
         self.widget.event(ctx, &mut self.children, event)
     }
 
@@ -152,6 +157,11 @@ impl WidgetNode {
     /// Unlike [`dispatch`](Self::dispatch) this does not overwrite
     /// [`EventCtx::rect`], so callers can supply a rect.
     pub fn dispatch_event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) -> EventResult {
+        if let Event::DragDrop(dd) = event {
+            let r = self.widget.drag_drop(ctx, &mut self.children, dd);
+            if r.handled { return r; }
+            return self.widget.event(ctx, &mut self.children, event);
+        }
         self.widget.event(ctx, &mut self.children, event)
     }
 

@@ -426,7 +426,7 @@ Depends on: M1-M12.
 | Broader platform targets (mobile/web/embedded) | [~] (`docs/platform-targets.md`; scaffolds web/android/iOS/embedded; implementations pending) |
 | Full `.etui` component semantics (reactive property bindings, markup states/transitions, reusable component API) | [~] (`ComponentLibrary` API, `property/prop` defaults, state/transition metadata nodes accepted; full live-reactive semantics pending) |
 | Model-driven controls parity (table/list/tree models, selection/editing/commands) | [~] (`TableModel`/`VecTableModel` + typed/sort/filter/page DataTable, `ListModel`/`ModelList`, `TreeModel`/`ModelTreeView`, `ModelCommand`; deeper tree edit/virtualization pending) |
-| Dialog/overlay/popup/menu/drag-drop/accessibility polish | [ ] |
+| Dialog/overlay/popup/menu/drag-drop/accessibility polish | [~] (Widget drag_drop hook + node dispatch fallback, existing DropTarget/dialog/menu primitives; more popup/menu/a11y polish pending) |
 | Real GPU backends + end-to-end damage/partial redraw + text/image caching | [ ] |
 | Full tooling parity (LSP hover/defs/rename/format/code actions, hot reload, Figma import) | [ ] |
 | Real web/mobile/embedded runtime + input/IME/clipboard parity | [ ] |

@@ -52,6 +52,17 @@ pub trait Widget: 'static {
         EventResult::IGNORED
     }
 
+    /// Handles drag-and-drop events.
+    fn drag_drop(
+        &mut self,
+        ctx: &mut EventCtx<'_>,
+        children: &mut [WidgetNode],
+        event: &etui_core::event::DragDropEvent,
+    ) -> EventResult {
+        let _ = (ctx, children, event);
+        EventResult::IGNORED
+    }
+
     /// Whether the widget can receive keyboard focus.
     fn focusable(&self) -> bool {
         false
