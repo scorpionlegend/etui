@@ -377,6 +377,37 @@ impl WindowHost for WinitWindowHost<'_> {
             .get_mut(&id)
             .map(|window| window.accessibility_mut())
     }
+
+    fn open_file_dialog(&mut self, options: etui_platform::dialog::FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(title) = options.title { dialog = dialog.set_title(title); }
+        if let Some(dir) = options.starting_directory { dialog = dialog.set_directory(dir); }
+        if let Some(name) = options.file_name { dialog = dialog.set_file_name(name); }
+        for f in options.filters {
+            let exts: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect();
+            dialog = dialog.add_filter(f.name, &exts);
+        }
+        Ok(dialog.pick_file())
+    }
+
+    fn save_file_dialog(&mut self, options: etui_platform::dialog::FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(title) = options.title { dialog = dialog.set_title(title); }
+        if let Some(dir) = options.starting_directory { dialog = dialog.set_directory(dir); }
+        if let Some(name) = options.file_name { dialog = dialog.set_file_name(name); }
+        for f in options.filters {
+            let exts: Vec<&str> = f.extensions.iter().map(|s| s.as_str()).collect();
+            dialog = dialog.add_filter(f.name, &exts);
+        }
+        Ok(dialog.save_file())
+    }
+
+    fn pick_folder_dialog(&mut self, options: etui_platform::dialog::FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(title) = options.title { dialog = dialog.set_title(title); }
+        if let Some(dir) = options.starting_directory { dialog = dialog.set_directory(dir); }
+        Ok(dialog.pick_folder())
+    }
 }
 
 #[cfg_attr(windows, allow(unsafe_code))]

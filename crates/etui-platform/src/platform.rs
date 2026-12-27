@@ -13,6 +13,7 @@ use etui_core::ime::ImeContext;
 use etui_render::scene::Scene;
 
 use crate::accessibility::AccessibilityAdapter;
+use crate::dialog::FileDialogOptions;
 use crate::window::{PlatformError, WindowBackend, WindowOptions};
 
 /// Window creation, lookup and accessibility exposed during a platform
@@ -26,6 +27,21 @@ pub trait WindowHost {
 
     /// The accessibility adapter for a window.
     fn accessibility(&mut self, id: WindowId) -> Option<&mut (dyn AccessibilityAdapter + 'static)>;
+
+    /// Opens a native "open file" dialog.
+    fn open_file_dialog(&mut self, _options: FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        Err(PlatformError::Unsupported("open_file_dialog".into()))
+    }
+
+    /// Opens a native "save file" dialog.
+    fn save_file_dialog(&mut self, _options: FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        Err(PlatformError::Unsupported("save_file_dialog".into()))
+    }
+
+    /// Opens a native folder picker dialog.
+    fn pick_folder_dialog(&mut self, _options: FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        Err(PlatformError::Unsupported("pick_folder_dialog".into()))
+    }
 }
 
 /// Services available to the application during a platform callback.
@@ -65,6 +81,21 @@ impl<'a> PlatformCtx<'a> {
     /// Looks up a window by ID.
     pub fn window_mut(&mut self, id: WindowId) -> Option<&mut (dyn WindowBackend + 'static)> {
         self.windows.window_mut(id)
+    }
+
+    /// Opens a native "open file" dialog.
+    pub fn open_file_dialog(&mut self, options: FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        self.windows.open_file_dialog(options)
+    }
+
+    /// Opens a native "save file" dialog.
+    pub fn save_file_dialog(&mut self, options: FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        self.windows.save_file_dialog(options)
+    }
+
+    /// Opens a native folder picker dialog.
+    pub fn pick_folder_dialog(&mut self, options: FileDialogOptions) -> Result<Option<std::path::PathBuf>, PlatformError> {
+        self.windows.pick_folder_dialog(options)
     }
 }
 

@@ -22,6 +22,7 @@
 
 pub use etui_core as core;
 pub use etui_platform as platform;
+pub use etui_platform::dialog::{FileDialogOptions, FileFilter};
 pub use etui_render as render;
 pub use etui_widgets as widgets;
 

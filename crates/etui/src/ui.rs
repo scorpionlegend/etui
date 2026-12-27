@@ -16,6 +16,7 @@ pub struct Ui {
     tree: WidgetTree,
     theme: Theme,
     scale_factor: f32,
+    text_system: Option<Box<dyn TextSystem>>,
 }
 
 impl Ui {
@@ -26,7 +27,20 @@ impl Ui {
             tree: WidgetTree::new(root),
             theme: Theme::light(),
             scale_factor: 1.0,
+            text_system: None,
         }
+    }
+
+    /// Installs a text system used by [`Self::layout_auto`] and [`Self::paint_auto`].
+    #[must_use]
+    pub fn with_text_system(mut self, text_system: Box<dyn TextSystem>) -> Self {
+        self.text_system = Some(text_system);
+        self
+    }
+
+    /// Sets the text system used by auto layout/paint.
+    pub fn set_text_system(&mut self, text_system: Box<dyn TextSystem>) {
+        self.text_system = Some(text_system);
     }
 
     /// Replaces the theme.
@@ -98,5 +112,21 @@ impl Ui {
         services: &mut EventServices<'_>,
     ) -> DispatchOutcome {
         self.tree.dispatch_accessibility(id, action, services)
+    }
+
+    /// Measures and arranges the interface using the installed text system.
+    ///
+    /// Panics if no text system was installed. Use [`Self::layout`] to pass one explicitly.
+    pub fn layout_auto(&mut self, viewport: Size) {
+        let text = self.text_system.as_deref_mut().expect("Ui text system not installed; call with_text_system() or use layout()");
+        self.tree.layout(text, &self.theme, viewport, self.scale_factor);
+    }
+
+    /// Paints the interface using the installed text system.
+    ///
+    /// Panics if no text system was installed. Use [`Self::paint`] to pass one explicitly.
+    pub fn paint_auto(&mut self, painter: &mut dyn Painter) {
+        let text = self.text_system.as_deref_mut().expect("Ui text system not installed; call with_text_system() or use paint()");
+        self.tree.paint(painter, text, &self.theme, self.scale_factor);
     }
 }
