@@ -370,8 +370,9 @@ fn every_element_markup_can_build_is_covered() {
         out.insert(element.name.clone());
         element.elements().for_each(|child| names(child, out));
     }
+    let extra = r#"<column><slider min="0" max="10" value="5" /><spin-box min="0" max="10" value="1" /><separator /><nav-rail items="A,B" selected="0" /></column>"#;
     let mut covered = BTreeSet::new();
-    for source in [LOGIN, SHELL, LAYERS] {
+    for source in [LOGIN, SHELL, LAYERS, extra] {
         parse(source)
             .document
             .elements()

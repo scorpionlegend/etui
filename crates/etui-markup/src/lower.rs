@@ -63,15 +63,28 @@ pub fn lower_with_bindings(document: &Document, registry: &Registry, bindings: &
 }
 
 fn lower_impl(document: &Document, registry: &Registry, bindings: Option<&Bindings>) -> LowerResult {
+    let mut components = std::collections::HashMap::new();
+    for node in &document.nodes {
+        if let Node::Element(el) = node {
+            if kebab_case(&el.name) == "component" {
+                if let Some(name) = el.string("name") {
+                    components.insert(kebab_case(&name), el.clone());
+                }
+            }
+        }
+    }
     let mut lowerer = Lowerer {
         registry,
         errors: Vec::new(),
         bindings,
+        components,
+        slot_children: None,
     };
     let mut roots = Vec::new();
     for node in &document.nodes {
         match node {
             Node::Element(element) => {
+                if kebab_case(&element.name) == "component" { continue; }
                 lowerer.lower_element_into(element, &mut roots);
             }
             Node::Text(text) => lowerer.error(
@@ -131,6 +144,8 @@ struct Lowerer<'a> {
     registry: &'a Registry,
     errors: Vec<Error>,
     bindings: Option<&'a Bindings>,
+    components: std::collections::HashMap<String, Element>,
+    slot_children: Option<Vec<WidgetNode>>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -172,7 +187,18 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if name == "slot" {
+            if let Some(slot) = self.slot_children.take() {
+                out.extend(slot);
+            }
+            return;
+        }
+
         let Some(definition) = self.registry.element(&name) else {
+            if let Some(def) = self.components.get(&name).cloned() {
+                self.lower_component_instance(&def, element, out);
+                return;
+            }
             self.error(
                 format!("unknown element `{}`", element.name),
                 element.name_span,
@@ -275,6 +301,84 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    fn lower_component_instance(&mut self, def: &Element, instance: &Element, out: &mut Vec<WidgetNode>) {
+        let mut overlay = Bindings::new();
+        for attr in &instance.attributes {
+            let name = kebab_case(&attr.name);
+            let Some(value) = &attr.value else { continue; };
+            match value {
+                AttributeValue::String(s) => {
+                    if let Some(b) = crate::ast::BindingRef::parse(s) {
+                        if let Some(v) = self.resolve_binding(&b) { overlay.insert(name.clone(), v); }
+                        if let Some(cb) = self.resolve_callback(&b.path.join(".")) {
+                            let cb2 = cb.clone();
+                            overlay.insert_callback(name.clone(), move || cb2());
+                        }
+                    } else {
+                        overlay.insert(name.clone(), s.clone());
+                    }
+                }
+                AttributeValue::Number(n) => { overlay.insert(name.clone(), *n); }
+                AttributeValue::Boolean(b) => { overlay.insert(name.clone(), *b); }
+                AttributeValue::Binding(b) => {
+                    if let Some(v) = self.resolve_binding(b) { overlay.insert(name.clone(), v); }
+                    if let Some(cb) = self.resolve_callback(&b.path.join(".")) {
+                        let cb2 = cb.clone();
+                        overlay.insert_callback(name.clone(), move || cb2());
+                    }
+                }
+            }
+        }
+        // defaults from <prop name="..." default="..."/>
+        for node in &def.children {
+            if let Node::Element(child) = node {
+                if kebab_case(&child.name) == "prop" {
+                    if let Some(pname) = child.string("name") {
+                        let pname = kebab_case(&pname);
+                        if self.bindings.and_then(|b| b.get(&[pname.clone()])).is_none() && overlay.get(&[pname.clone()]).is_none() {
+                            if let Some(dv) = child.attribute("default").and_then(|a| a.value.clone()) {
+                                match dv {
+                                    AttributeValue::String(s) => overlay.insert(pname, s),
+                                    AttributeValue::Number(n) => overlay.insert(pname, n),
+                                    AttributeValue::Boolean(b) => overlay.insert(pname, b),
+                                    AttributeValue::Binding(_) => {}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lower slot children from instance body.
+        let slot_children = {
+            let mut slot = Vec::new();
+            for node in &instance.children {
+                if let Node::Element(child) = node {
+                    self.lower_element_into(child, &mut slot);
+                }
+            }
+            slot
+        };
+
+        let merged = match self.bindings { Some(base) => base.child(&overlay), None => overlay };
+        let mut inner = Lowerer {
+            registry: self.registry,
+            errors: Vec::new(),
+            bindings: Some(&merged),
+            components: self.components.clone(),
+            slot_children: Some(slot_children),
+        };
+        for node in &def.children {
+            if let Node::Element(child) = node {
+                let cname = kebab_case(&child.name);
+                if cname == "prop" { continue; }
+                inner.lower_element_into(child, out);
+            }
+        }
+        self.errors.extend(inner.errors);
+    }
+
     fn lower_for(&mut self, element: &Element, out: &mut Vec<WidgetNode>) {
         let Some(each_attr) = attribute(element, "each") else {
             self.error("`<for>` requires an `each` attribute", element.name_span);
@@ -319,7 +423,7 @@ impl<'a> Lowerer<'a> {
                 Some(base) => base.child(&overlay),
                 None => overlay,
             };
-            let mut inner = Lowerer { registry: self.registry, errors: Vec::new(), bindings: Some(&merged) };
+            let mut inner = Lowerer { registry: self.registry, errors: Vec::new(), bindings: Some(&merged), components: self.components.clone(), slot_children: None };
             for node in &element.children {
                 if let Node::Element(child) = node {
                     inner.lower_element_into(child, out);
