@@ -20,8 +20,8 @@ use etui::core::geometry::{Edges, Size};
 use etui::render::command::{ImageFit, ImageId};
 use etui::widgets::{
     Align, AlignItems, Button, Column, ContextMenu, Dialog, Flex, FlexDirection, Image, Justify,
-    Label, List, MediaPlaceholder, Menu, MenuItem, Overlay, Panel, Popup, Row, ScrollDirection,
-    ScrollView, SizedBox, Slider, SpinBox, SplitPane, Stack, Table, Tabs, TextInput, Toolbar, Tree, TreeNode,
+    Label, List, MediaPlaceholder, Menu, MenuItem, NavRail, Overlay, Panel, Popup, Row, ScrollDirection,
+    ScrollView, Separator, SizedBox, Slider, SpinBox, SplitPane, Stack, Table, Tabs, TextInput, Toolbar, Tree, TreeNode,
     WidgetNode,
 };
 
@@ -662,6 +662,21 @@ impl<'a> Lowerer<'a> {
                 if let Some(step) = self.number(element, "step") { spin = spin.step(step); }
                 if let Some(enabled) = self.boolean(element, "enabled") { spin = spin.enabled(enabled); }
                 WidgetNode::new(spin)
+            }
+            "separator" => {
+                let mut sep = match self.string(element, "orientation").as_deref() {
+                    Some("vertical") => Separator::vertical(),
+                    _ => Separator::horizontal(),
+                };
+                if let Some(thickness) = self.number(element, "thickness") { sep = sep.thickness(thickness); }
+                WidgetNode::new(sep)
+            }
+            "nav-rail" => {
+                let items = self.string(element, "items").unwrap_or_default()
+                    .split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
+                let mut nav = NavRail::new(items);
+                if let Some(selected) = self.number(element, "selected") { nav = nav.selected(selected as usize); }
+                WidgetNode::new(nav)
             }
             "virtual-list" | "drop-target" | "open-write-editor" => {
                 self.error(

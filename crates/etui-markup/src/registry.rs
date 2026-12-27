@@ -374,6 +374,16 @@ impl Registry {
                     .attribute("enabled", Boolean),
             )
             .register(
+                ElementDef::new("separator")
+                    .attribute("orientation", String)
+                    .attribute("thickness", Number),
+            )
+            .register(
+                ElementDef::new("nav-rail")
+                    .attribute("items", String)
+                    .attribute("selected", Number),
+            )
+            .register(
                 ElementDef::new("text-input")
                     .attribute("placeholder", String)
                     .attribute("value", String)
