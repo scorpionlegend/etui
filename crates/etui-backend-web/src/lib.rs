@@ -12,6 +12,9 @@ use etui_platform::window::PlatformError;
 use etui_render::renderer::{RenderTarget, Renderer};
 use etui_render_software::SoftwareRenderer;
 
+#[cfg(feature = "web-dom")]
+pub mod web_dom;
+
 /// Minimal web backend state driven by a browser host layer.
 #[derive(Debug, Default)]
 pub struct WebBackend {

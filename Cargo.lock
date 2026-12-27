@@ -898,6 +898,9 @@ dependencies = [
  "etui-platform",
  "etui-render",
  "etui-render-software",
+ "js-sys",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

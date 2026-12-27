@@ -9,11 +9,24 @@ repository.workspace = true
 description = "Web/wasm platform backend scaffold for ETUI."
 publish = false
 
+[features]
+default = []
+web-dom = ["dep:wasm-bindgen", "dep:web-sys", "dep:js-sys"]
+
 [dependencies]
 etui-platform.workspace = true
 etui-core.workspace = true
 etui-render.workspace = true
 etui-render-software.workspace = true
+wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
+
+[dependencies.web-sys]
+version = "0.3"
+optional = true
+features = [
+  "Window","Document","HtmlCanvasElement","CanvasRenderingContext2d","ImageData","KeyboardEvent","MouseEvent","WheelEvent","EventTarget","DomRect","Performance"
+]
 
 [lints]
 workspace = true
