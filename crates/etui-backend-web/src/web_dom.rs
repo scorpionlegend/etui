@@ -109,3 +109,34 @@ pub fn attach_canvas_pointer_listeners(
 
     Ok(DomListeners { target, entries })
 }
+
+#[cfg(feature = "web-dom")]
+pub struct RafLoop {
+    running: Rc<RefCell<bool>>,
+}
+
+#[cfg(feature = "web-dom")]
+impl RafLoop {
+    pub fn stop(&self) { *self.running.borrow_mut() = false; }
+}
+
+/// Starts a requestAnimationFrame loop. Callback receives timestamp (ms).
+#[cfg(feature = "web-dom")]
+pub fn start_raf_loop(mut tick: impl FnMut(f64) + 'static) -> Result<RafLoop, JsValue> {
+    let running = Rc::new(RefCell::new(true));
+    let running_cb = running.clone();
+    let f: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
+    let g = f.clone();
+    *g.borrow_mut() = Some(Closure::<dyn FnMut(f64)>::new(move |ts: f64| {
+        if !*running_cb.borrow() { return; }
+        tick(ts);
+        if *running_cb.borrow() {
+            if let Some(win) = web_sys::window() {
+                let _ = win.request_animation_frame(f.borrow().as_ref().unwrap().as_ref().unchecked_ref());
+            }
+        }
+    }));
+    let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
+    window.request_animation_frame(g.borrow().as_ref().unwrap().as_ref().unchecked_ref())?;
+    Ok(RafLoop { running })
+}
