@@ -406,7 +406,7 @@ Depends on: M1-M12.
 | --- | --- |
 | Publish v0.1.2 crates to crates.io (in dependency order) | [ ] |
 | Decide release for post-tag backend render/present fix (`cd6d888`: v0.1.2 or retag) | [x] (v0.1.2) |
-| RustCraft ETUI runtime wiring (WidgetTree dispatch, redraw loop, cursor/IME/focus apply) | [ ] |
+| RustCraft ETUI runtime wiring (WidgetTree dispatch, redraw loop, cursor/IME/focus apply) | [x] (wired in RustCraft clone; scaffold-level) |
 | RustCraft panel-by-panel port (model picker, chat, bottom panel, menu/editor/dialogs) | [ ] |
 | Backend present path cross-platform + damage/partial present (`softbuffer`/native) | [ ] |
 | `.etui` markup support for new widgets (Checkbox/ComboBox/TextArea/Tooltip/Progress/Spinner/FormField/MenuBar/CodeEditor) | [x] (basic registry/lowering/attrs) |
