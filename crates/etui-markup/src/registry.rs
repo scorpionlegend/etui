@@ -384,6 +384,54 @@ impl Registry {
                     .attribute("selected", Number),
             )
             .register(
+                ElementDef::new("checkbox")
+                    .attribute("label", String)
+                    .attribute("checked", Boolean)
+                    .attribute("enabled", Boolean),
+            )
+            .register(
+                ElementDef::new("combo-box")
+                    .attribute("items", String)
+                    .attribute("selected", Number)
+                    .attribute("enabled", Boolean),
+            )
+            .register(
+                ElementDef::new("text-area")
+                    .attribute("text", String)
+                    .attribute("placeholder", String),
+            )
+            .register(
+                ElementDef::new("tooltip")
+                    .attribute("text", String)
+                    .children(Elements),
+            )
+            .register(
+                ElementDef::new("progress-bar")
+                    .attribute("value", Number)
+                    .attribute("min", Number)
+                    .attribute("max", Number),
+            )
+            .register(
+                ElementDef::new("spinner")
+                    .attribute("size", Number),
+            )
+            .register(
+                ElementDef::new("form-field")
+                    .attribute("label", String)
+                    .attribute("required", Boolean)
+                    .children(Elements),
+            )
+            .register(
+                ElementDef::new("menu-bar")
+                    .attribute("items", String)
+                    .children(Elements),
+            )
+            .register(
+                ElementDef::new("code-editor")
+                    .attribute("text", String)
+                    .attribute("language", String),
+            )
+            .register(
                 ElementDef::new("text-input")
                     .attribute("placeholder", String)
                     .attribute("value", String)

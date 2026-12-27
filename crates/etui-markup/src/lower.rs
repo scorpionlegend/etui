@@ -19,9 +19,9 @@ use etui::core::color::Color;
 use etui::core::geometry::{Edges, Size};
 use etui::render::command::{ImageFit, ImageId};
 use etui::widgets::{
-    Align, AlignItems, Button, Column, ContextMenu, Dialog, Flex, FlexDirection, Image, Justify,
-    Label, List, MediaPlaceholder, Menu, MenuItem, NavRail, Overlay, Panel, Popup, Row, ScrollDirection,
-    ScrollView, Separator, SizedBox, Slider, SpinBox, SplitPane, Stack, Table, Tabs, TextInput, Toolbar, Tree, TreeNode,
+    Align, AlignItems, Button, Checkbox, CodeEditor, Column, ComboBox, ContextMenu, Dialog, Flex, FlexDirection, FormField, Image, Justify,
+    Label, List, MediaPlaceholder, Menu, MenuBar, MenuItem, NavRail, Overlay, Panel, Popup, ProgressBar, Row, ScrollDirection,
+    ScrollView, Separator, SizedBox, Slider, SpinBox, Spinner, SplitPane, Stack, Table, Tabs, TextArea, TextInput, Toolbar, Tooltip, Tree, TreeNode,
     WidgetNode,
 };
 
@@ -615,6 +615,61 @@ impl<'a> Lowerer<'a> {
                     }
                 }
                 WidgetNode::new(button)
+            }
+            "checkbox" => {
+                let label = self.string(element, "label").unwrap_or_default();
+                let mut w = Checkbox::new(label);
+                if let Some(v) = self.boolean(element, "checked") { w = w.checked(v); }
+                if let Some(v) = self.boolean(element, "enabled") { w = w.enabled(v); }
+                WidgetNode::new(w)
+            }
+            "combo-box" => {
+                let items = self.string(element, "items").unwrap_or_default()
+                    .split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
+                let mut w = ComboBox::new(items);
+                if let Some(i) = self.number(element, "selected") { w = w.selected(i as usize); }
+                WidgetNode::new(w)
+            }
+            "text-area" => {
+                let mut w = TextArea::new();
+                if let Some(text) = self.string(element, "text") { w = w.text(text); }
+                if let Some(ph) = self.string(element, "placeholder") { w = w.placeholder(ph); }
+                WidgetNode::new(w)
+            }
+            "tooltip" => {
+                let text = self.string(element, "text").unwrap_or_default();
+                let mut node = WidgetNode::new(Tooltip::new(text));
+                for child in children { node = node.child(child); }
+                node
+            }
+            "progress-bar" => {
+                let mut w = ProgressBar::new();
+                if let Some(v) = self.number(element, "value") { w = w.value(v); }
+                // min/max not directly exposed as builder in same form; keep basic value
+                WidgetNode::new(w)
+            }
+            "spinner" => {
+                let w = Spinner::new();
+                let _ = self.number(element, "size"); // no builder yet
+                WidgetNode::new(w)
+            }
+            "form-field" => {
+                let label = self.string(element, "label").unwrap_or_default();
+                let mut node = WidgetNode::new(FormField::new(label));
+                for child in children { node = node.child(child); }
+                node
+            }
+            "menu-bar" => {
+                let items = self.string(element, "items").unwrap_or_default()
+                    .split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
+                let w = MenuBar::new(items);
+                WidgetNode::new(w)
+            }
+            "code-editor" => {
+                let mut w = CodeEditor::new();
+                if let Some(text) = self.string(element, "text") { w = w.text(text); }
+                if let Some(lang) = self.string(element, "language") { w = w.language(lang); }
+                WidgetNode::new(w)
             }
             "text-input" => {
                 let mut input = TextInput::new();
