@@ -18,6 +18,8 @@ members = [
     "crates/etui-render-wgpu",
     "crates/etui-render-femtovg",
     "crates/etui-render-skia",
+    "crates/etui-backend-web",
+    "crates/etui-backend-android",
     "crates/rustcraft-app",
 ]
 

@@ -1,0 +1,17 @@
+[package]
+name = "etui-backend-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Web/wasm platform backend scaffold for ETUI."
+publish = false
+
+[dependencies]
+etui-platform.workspace = true
+etui-core.workspace = true
+
+[lints]
+workspace = true
