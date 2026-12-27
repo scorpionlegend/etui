@@ -6,12 +6,14 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "iOS platform backend scaffold for ETUI."
+description = "iOS platform backend (minimal host-driven core) for ETUI."
 publish = false
 
 [dependencies]
 etui-platform.workspace = true
 etui-core.workspace = true
+etui-render.workspace = true
+etui-render-software.workspace = true
 
 [lints]
 workspace = true
