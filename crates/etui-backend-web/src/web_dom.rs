@@ -140,3 +140,82 @@ pub fn start_raf_loop(mut tick: impl FnMut(f64) + 'static) -> Result<RafLoop, Js
     window.request_animation_frame(g.borrow().as_ref().unwrap().as_ref().unchecked_ref())?;
     Ok(RafLoop { running })
 }
+// --- keyboard / wheel / touch mapping (web-dom) ---
+
+#[cfg(feature = "web-dom")]
+use etui_core::event::{WheelEvent, WheelUnit};
+#[cfg(feature = "web-dom")]
+use etui_core::keyboard::{Key, KeyEvent, KeyState, Modifiers, NamedKey};
+
+#[cfg(feature = "web-dom")]
+fn dom_modifiers_keyboard(e: &web_sys::KeyboardEvent) -> Modifiers {
+    let mut m = Modifiers::NONE;
+    if e.shift_key() { m = m.union(Modifiers::SHIFT); }
+    if e.ctrl_key() { m = m.union(Modifiers::CONTROL); }
+    if e.alt_key() { m = m.union(Modifiers::ALT); }
+    if e.meta_key() { m = m.union(Modifiers::SUPER); }
+    m
+}
+
+#[cfg(feature = "web-dom")]
+fn dom_named_key(key: &str) -> Option<NamedKey> {
+    Some(match key {
+        "Enter" => NamedKey::Enter,
+        "Tab" => NamedKey::Tab,
+        "Backspace" => NamedKey::Backspace,
+        "Delete" => NamedKey::Delete,
+        "Escape" => NamedKey::Escape,
+        "ArrowLeft" => NamedKey::ArrowLeft,
+        "ArrowRight" => NamedKey::ArrowRight,
+        "ArrowUp" => NamedKey::ArrowUp,
+        "ArrowDown" => NamedKey::ArrowDown,
+        "Home" => NamedKey::Home,
+        "End" => NamedKey::End,
+        "PageUp" => NamedKey::PageUp,
+        "PageDown" => NamedKey::PageDown,
+        " " | "Spacebar" => NamedKey::Space,
+        _ => return None,
+    })
+}
+
+#[cfg(feature = "web-dom")]
+pub fn keyboard_event_from_dom(e: &web_sys::KeyboardEvent, pressed: bool) -> Event {
+    let key_str = e.key();
+    let key = if let Some(named) = dom_named_key(&key_str) {
+        Key::Named(named)
+    } else {
+        Key::Character(key_str)
+    };
+    let mut ke = KeyEvent::new(key, if pressed { KeyState::Pressed } else { KeyState::Released }, dom_modifiers_keyboard(e));
+    ke.repeat = e.repeat();
+    Event::Keyboard(ke)
+}
+
+#[cfg(feature = "web-dom")]
+pub fn wheel_event_from_dom(e: &web_sys::WheelEvent) -> Event {
+    let unit = match e.delta_mode() {
+        1 => WheelUnit::Line,
+        2 => WheelUnit::Page,
+        _ => WheelUnit::Pixel,
+    };
+    Event::Wheel(WheelEvent {
+        position: Point::new(e.offset_x() as f32, e.offset_y() as f32),
+        delta: Point::new(e.delta_x() as f32, e.delta_y() as f32),
+        unit,
+        modifiers: Modifiers::NONE,
+    })
+}
+
+#[cfg(feature = "web-dom")]
+pub fn pointer_event_from_dom_pointer(e: &web_sys::PointerEvent, kind: PointerKind) -> Event {
+    let mut p = PointerEvent::new(Point::new(e.offset_x() as f32, e.offset_y() as f32), kind);
+    p.button = match e.button() {
+        0 => Some(PointerButton::Primary),
+        1 => Some(PointerButton::Middle),
+        2 => Some(PointerButton::Secondary),
+        _ => None,
+    };
+    p.pointer_id = e.pointer_id() as u64;
+    p.pressure = e.pressure() as f32;
+    Event::Pointer(p)
+}

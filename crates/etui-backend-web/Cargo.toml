@@ -25,7 +25,7 @@ js-sys = { version = "0.3", optional = true }
 version = "0.3"
 optional = true
 features = [
-  "Window","Document","HtmlCanvasElement","CanvasRenderingContext2d","ImageData","KeyboardEvent","MouseEvent","WheelEvent","EventTarget","DomRect","Performance"
+  "Window","Document","HtmlCanvasElement","CanvasRenderingContext2d","ImageData","KeyboardEvent","MouseEvent","WheelEvent","PointerEvent","TouchEvent","TouchList","Touch","EventTarget","DomRect","Performance","FocusEvent","InputEvent","CompositionEvent","DataTransfer","Navigator","Clipboard"
 ]
 
 [lints]
