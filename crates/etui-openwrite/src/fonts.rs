@@ -1,4 +1,4 @@
-//! Font bridge: OpenWrite font faces to ETUI font resources.
+﻿//! Font bridge: OpenWrite font faces to ETUI font resources.
 //!
 //! OpenWrite identifies faces with [`FontFaceId`] handles from its
 //! [`FontManager`]. ETUI renderers consume font bytes through a
@@ -19,6 +19,8 @@
 //! ```
 
 use std::collections::HashMap;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use openwrite::{FontFaceId, FontManager};
 
@@ -27,22 +29,30 @@ use crate::etui::render::command::FontId;
 use crate::etui::render::renderer::FontRegistry;
 
 /// Maps OpenWrite font faces to registered ETUI font IDs.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct FontBridge {
     fonts: FontManager,
-    registry: FontRegistry,
+    registry: Rc<RefCell<FontRegistry>>,
     faces: HashMap<FontFaceId, FontId>,
+}
+
+impl Default for FontBridge {
+    fn default() -> Self {
+        Self::new(FontManager::default())
+    }
 }
 
 impl FontBridge {
     /// A bridge over `fonts` with an empty registry.
     #[must_use]
     pub fn new(fonts: FontManager) -> Self {
-        Self {
-            fonts,
-            registry: FontRegistry::new(),
-            faces: HashMap::new(),
-        }
+        Self::with_shared_registry(fonts, Rc::new(RefCell::new(FontRegistry::new())))
+    }
+
+    /// A bridge over `fonts` using a shared registry.
+    #[must_use]
+    pub fn with_shared_registry(fonts: FontManager, registry: Rc<RefCell<FontRegistry>>) -> Self {
+        Self { fonts, registry, faces: HashMap::new() }
     }
 
     /// A bridge over the system fonts.
@@ -58,11 +68,21 @@ impl FontBridge {
     }
 
     /// The ETUI registry holding resolved font bytes.
-    ///
-    /// Hand this to a renderer through its resource provider.
     #[must_use]
-    pub fn registry(&self) -> &FontRegistry {
-        &self.registry
+    pub fn registry(&self) -> std::cell::Ref<'_, FontRegistry> {
+        self.registry.borrow()
+    }
+
+    /// Shared registry handle.
+    #[must_use]
+    pub fn shared_registry(&self) -> Rc<RefCell<FontRegistry>> {
+        self.registry.clone()
+    }
+
+    /// Replaces the shared registry (clears cached face mappings).
+    pub fn set_shared_registry(&mut self, registry: Rc<RefCell<FontRegistry>>) {
+        self.registry = registry;
+        self.faces.clear();
     }
 
     /// Resolves `face`, registering its bytes on first use.
@@ -75,7 +95,7 @@ impl FontBridge {
         let (data, index) =
             self.fonts
                 .with_face_data(face, |data, index| (data.to_vec(), index))?;
-        let id = self.registry.register(data, index);
+        let id = self.registry.borrow_mut().register(data, index);
         self.faces.insert(face, id);
         Some(id)
     }
@@ -169,3 +189,5 @@ mod tests {
         );
     }
 }
+
+

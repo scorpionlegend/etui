@@ -1,4 +1,4 @@
-//! The application-facing platform contract.
+﻿//! The application-facing platform contract.
 //!
 //! A backend owns the native event loop. While it runs, it hands the
 //! application a [`PlatformCtx`] that provides clipboard access,
@@ -131,6 +131,11 @@ pub trait PlatformApp {
         Ok((scene, DamageRegion::new()))
     }
 
+    /// Font resources used by the backend renderer when drawing text.
+    fn font_registry(&self) -> Option<etui_render::renderer::FontRegistry> {
+        None
+    }
+
     /// The IME context the platform should push for a window, if any.
     fn ime_context(&mut self, window: WindowId) -> Option<ImeContext> {
         let _ = window;
@@ -148,3 +153,5 @@ pub trait Platform {
         crate::capabilities::PlatformCapabilities::default()
     }
 }
+
+

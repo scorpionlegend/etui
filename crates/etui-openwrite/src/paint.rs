@@ -1,4 +1,4 @@
-//! Paint bridge: OpenWrite display lists onto ETUI's [`Painter`].
+﻿//! Paint bridge: OpenWrite display lists onto ETUI's [`Painter`].
 //!
 //! [`PaintBridge`] implements [`openwrite::RenderBackend`]. It maps OpenWrite
 //! geometry (points) to ETUI logical pixels, forwards clips, converts text
@@ -227,7 +227,7 @@ impl RenderBackend for PaintBridge<'_> {
             text.strikethrough,
             self.units,
         );
-        self.painter.draw_text(self.origin, &run);
+        self.painter.draw_text(Point::new(0.0, 0.0), &run);
         for rect in decorations {
             self.painter.fill_rect(rect, run.color);
         }
@@ -462,3 +462,4 @@ mod tests {
     }
 
 }
+

@@ -1,4 +1,4 @@
-//! A production [`TextSystem`] backed by real font shaping.
+﻿//! A production [`TextSystem`] backed by real font shaping.
 //!
 //! [`ProductionTextSystem`] discovers installed fonts, shapes with
 //! `rustybuzz`, falls back across families for missing glyphs, breaks lines
@@ -16,6 +16,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use etui_core::geometry::Size;
 use etui_render::command::{FontId, Glyph, GlyphRun};
@@ -31,7 +33,7 @@ use crate::linebreak;
 /// through [`registry`](Self::registry) so a renderer can draw the glyphs.
 pub struct ProductionTextSystem {
     database: FontDatabase,
-    registry: FontRegistry,
+    registry: Rc<RefCell<FontRegistry>>,
     font_ids: HashMap<usize, FontId>,
     bytes: HashMap<usize, Arc<[u8]>>,
     coverage: HashMap<(usize, char), bool>,
@@ -55,15 +57,27 @@ impl ProductionTextSystem {
     /// Uses an existing database, for example one built from a test fixture.
     #[must_use]
     pub fn with_database(database: FontDatabase) -> Self {
+        Self::with_database_and_registry(database, Rc::new(RefCell::new(FontRegistry::new())))
+    }
+
+    /// Uses an existing database and a shared font registry.
+    #[must_use]
+    pub fn with_database_and_registry(database: FontDatabase, registry: Rc<RefCell<FontRegistry>>) -> Self {
         Self {
             database,
-            registry: FontRegistry::new(),
+            registry,
             font_ids: HashMap::new(),
             bytes: HashMap::new(),
             coverage: HashMap::new(),
             resolved: HashMap::new(),
             fallback: SimpleTextSystem::default(),
         }
+    }
+
+    /// Discovers platform fonts and uses a shared registry.
+    #[must_use]
+    pub fn with_shared_registry(registry: Rc<RefCell<FontRegistry>>) -> Self {
+        Self::with_database_and_registry(FontDatabase::discover(), registry)
     }
 
     /// The discovered font catalog.
@@ -73,12 +87,15 @@ impl ProductionTextSystem {
     }
 
     /// Font resources registered while shaping.
-    ///
-    /// A renderer reads these through
-    /// [`ResourceProvider`](etui_render::renderer::ResourceProvider).
     #[must_use]
-    pub fn registry(&self) -> &FontRegistry {
-        &self.registry
+    pub fn registry(&self) -> std::cell::Ref<'_, FontRegistry> {
+        self.registry.borrow()
+    }
+
+    /// Shared registry handle.
+    #[must_use]
+    pub fn shared_registry(&self) -> Rc<RefCell<FontRegistry>> {
+        self.registry.clone()
     }
 
     /// Number of discovered faces.
@@ -145,7 +162,7 @@ impl ProductionTextSystem {
             return FontId::from_raw(0);
         };
         let index = self.database.faces()[face].index();
-        let id = self.registry.register(data, index);
+        let id = self.registry.borrow_mut().register(data, index);
         self.font_ids.insert(face, id);
         id
     }
@@ -469,3 +486,4 @@ mod tests {
         assert!((two.size.height - one.size.height * 2.0).abs() < 1.0);
     }
 }
+

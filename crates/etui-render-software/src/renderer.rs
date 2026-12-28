@@ -1,4 +1,4 @@
-//! A [`Renderer`] that rasterizes scenes into a [`Surface`].
+﻿//! A [`Renderer`] that rasterizes scenes into a [`Surface`].
 //!
 //! The renderer maintains a clip stack (intersected rectangles) and a layer
 //! stack. Commands inside a layer draw into an offscreen surface that is
@@ -90,6 +90,11 @@ impl SoftwareRenderer {
     pub fn with_resources(mut self, resources: Box<dyn ResourceProvider>) -> Self {
         self.resources = Some(resources);
         self
+    }
+
+    /// Sets font and image resources for text and image commands.
+    pub fn set_resources(&mut self, resources: Box<dyn ResourceProvider>) {
+        self.resources = Some(resources);
     }
 
     /// The rendered pixels.
@@ -1009,3 +1014,4 @@ mod tests {
 
 
 }
+

@@ -1,4 +1,4 @@
-//! Native window implemented with winit.
+﻿//! Native window implemented with winit.
 
 use std::ops::Range;
 
@@ -22,6 +22,8 @@ use crate::tsf::{TsfThread, TsfWindow};
 pub(crate) enum UserEvent {
     /// Close the window with this ETUI ID.
     Close(WindowId),
+    /// Request a redraw (used for caret blink / timers).
+    Redraw(WindowId),
     /// An AccessKit event for a window.
     Accessibility(accesskit_winit::Event),
 }
@@ -312,3 +314,4 @@ fn monitor_info(m: &winit::monitor::MonitorHandle) -> MonitorInfo {
         is_primary: false,
     }
 }
+

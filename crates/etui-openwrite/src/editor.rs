@@ -27,6 +27,9 @@ use openwrite::{
 use crate::fonts::FontBridge;
 use crate::ime::ImeBridge;
 use crate::paint::PaintBridge;
+use std::cell::RefCell;
+use std::rc::Rc;
+use crate::etui::render::renderer::FontRegistry;
 use crate::etui::core::accessibility::{AccessAction, AccessNode, Role};
 use crate::etui::core::event::{Event, EventResult, PointerButton, PointerKind};
 use crate::etui::core::geometry::{Constraints, Edges, Point, Rect, Size};
@@ -48,12 +51,18 @@ pub struct OpenWriteEditor {
     shaper: TextShaper,
     fonts: FontBridge,
     layout: Option<DocumentLayout>,
+    layout_dirty: bool,
+    last_layout_width: f32,
+    last_layout_font_size: f32,
     focused: bool,
     caret_visible: bool,
     caret_rect: Rect,
     padding: Edges,
     units: UnitScale,
     font_size: f32,
+    dragging: bool,
+    last_drag_redraw: std::time::Instant,
+    pending_damage: Option<Rect>,
 }
 
 impl Default for OpenWriteEditor {
@@ -73,12 +82,18 @@ impl OpenWriteEditor {
             shaper,
             fonts,
             layout: None,
+            layout_dirty: true,
+            last_layout_width: 0.0,
+            last_layout_font_size: 0.0,
             focused: false,
             caret_visible: true,
             caret_rect: Rect::ZERO,
             padding: Edges::all(8.0),
             units: UnitScale::default(),
             font_size: 14.0,
+            dragging: false,
+            last_drag_redraw: std::time::Instant::now(),
+            pending_damage: None,
         }
     }
 
@@ -92,6 +107,13 @@ impl OpenWriteEditor {
         let end = openwrite::Position::end_of(editor.editor.document());
         editor.editor.set_selection(Selection::caret(end));
         Ok(editor)
+    }
+
+    /// Uses a shared font registry (so glyph IDs match other text systems).
+    #[must_use]
+    pub fn with_shared_font_registry(mut self, registry: Rc<RefCell<FontRegistry>>) -> Self {
+        self.fonts.set_shared_registry(registry);
+        self
     }
 
     /// An editor over an empty document.
@@ -176,6 +198,19 @@ impl OpenWriteEditor {
         self.caret_rect
     }
 
+    /// Takes pending repaint damage (in window coordinates).
+    pub fn take_damage(&mut self) -> Option<Rect> {
+        self.pending_damage.take()
+    }
+
+    fn push_damage(&mut self, rect: Rect) {
+        if rect.is_empty() { return; }
+        self.pending_damage = Some(match self.pending_damage {
+            Some(old) => old.union(rect),
+            None => rect,
+        });
+    }
+
     fn layout_options(&self, width: f32, font_size: f32) -> Option<LayoutOptions> {
         let width_pt = self.units.dips_to_points(width);
         if !width_pt.is_finite() || width_pt <= 0.0 {
@@ -211,6 +246,17 @@ impl OpenWriteEditor {
             Ok(_) => InputResult::IME_UPDATED,
             Err(_) => InputResult::IGNORED,
         }
+    }
+
+    fn selection_damage(&self, old: Selection, new: Selection, origin: Point) -> Vec<Rect> {
+        let Some(layout) = self.layout.as_ref() else { return Vec::new(); };
+        if old == new { return Vec::new(); }
+        let mut rects = Vec::new();
+        for r in layout.selection_rects(old) { rects.push(self.map_rect(r, origin)); }
+        if let Some(r) = layout.caret_rect(old.focus()) { rects.push(self.map_rect(r, origin)); }
+        for r in layout.selection_rects(new) { rects.push(self.map_rect(r, origin)); }
+        if let Some(r) = layout.caret_rect(new.focus()) { rects.push(self.map_rect(r, origin)); }
+        rects
     }
 }
 
@@ -355,7 +401,17 @@ impl Widget for OpenWriteEditor {
 
         let origin = content.origin();
         let font_size = self.font_size;
-        if let Some(layout) = self.document_layout(content.width, font_size) {
+        let needs_layout = self.layout_dirty
+            || self.layout.is_none()
+            || (self.last_layout_width - content.width).abs() > 0.5
+            || (self.last_layout_font_size - font_size).abs() > 0.1;
+        if needs_layout {
+            self.layout = self.document_layout(content.width, font_size);
+            self.last_layout_width = content.width;
+            self.last_layout_font_size = font_size;
+            self.layout_dirty = false;
+        }
+        if let Some(layout) = self.layout.as_ref() {
             for rect in layout.selection_rects(self.editor.selection()) {
                 ctx.painter.fill_rect(
                     self.map_rect(rect, origin),
@@ -382,7 +438,6 @@ impl Widget for OpenWriteEditor {
             if self.focused && self.caret_visible {
                 ctx.painter.fill_rect(self.caret_rect, ctx.theme.text);
             }
-            self.layout = Some(layout);
         }
 
         if self.editor.document().plain_text().is_empty() && !self.editor.is_composing() {
@@ -410,8 +465,16 @@ impl Widget for OpenWriteEditor {
             {
                 let target = ctx.target;
                 ctx.request_focus(target);
+                self.dragging = true;
                 let content = ctx.rect.inset(self.padding);
-                if let Some(layout) = self.document_layout(content.width, self.font_size) {
+                if self.layout.is_none() || self.layout_dirty || (self.last_layout_width - content.width).abs() > 0.5 {
+                    self.layout = self.document_layout(content.width, self.font_size);
+                    self.last_layout_width = content.width;
+                    self.layout_dirty = false;
+                }
+                let mut changed = false;
+                if let Some(layout) = self.layout.as_ref() {
+                    let origin = content.origin();
                     let local = Point::new(
                         self.units
                             .dips_to_points(pointer.position.x - content.x),
@@ -419,15 +482,72 @@ impl Widget for OpenWriteEditor {
                             .dips_to_points(pointer.position.y - content.y),
                     );
                     if let Some(position) = layout.position_at(local.x, local.y) {
+                        let old = self.editor.selection();
                         let selection = if pointer.modifiers.shift() {
-                            self.editor.selection().extended_to(position)
+                            old.extended_to(position)
                         } else {
                             Selection::caret(position)
                         };
-                        self.editor.set_selection(selection);
+                        if selection != old {
+                            for r in self.selection_damage(old, selection, origin) { self.push_damage(r); ctx.damage(r); }
+                            self.editor.set_selection(selection);
+                            changed = true;
+                        }
                     }
-                    self.layout = Some(layout);
                 }
+                ctx.capture_pointer();
+                EventResult { handled: true, stop_propagation: false, redraw: changed, ime_update: changed }
+            }
+            Event::Pointer(pointer)
+                if pointer.kind == PointerKind::Move && self.dragging =>
+            {
+                let content = ctx.rect.inset(self.padding);
+                // Reuse cached layout during drag (text/width unchanged).
+                if self.layout.is_none() {
+                    self.layout = self.document_layout(content.width, self.font_size);
+                }
+                let mut changed = false;
+                let mut damage_rects: Vec<Rect> = Vec::new();
+                let mut new_selection = None;
+                if let Some(layout) = self.layout.as_ref() {
+                    let origin = content.origin();
+                    let local = Point::new(
+                        self.units
+                            .dips_to_points(pointer.position.x - content.x),
+                        self.units
+                            .dips_to_points(pointer.position.y - content.y),
+                    );
+                    if let Some(position) = layout.position_at(local.x, local.y) {
+                        let old = self.editor.selection();
+                        let selection = old.extended_to(position);
+                        if selection != old {
+                            for sel in layout.selection_rects(old) { damage_rects.push(self.map_rect(sel, origin)); }
+                            if let Some(r) = layout.caret_rect(old.focus()) { damage_rects.push(self.map_rect(r, origin)); }
+                            for sel in layout.selection_rects(selection) { damage_rects.push(self.map_rect(sel, origin)); }
+                            if let Some(r) = layout.caret_rect(selection.focus()) { damage_rects.push(self.map_rect(r, origin)); }
+                            new_selection = Some(selection);
+                        }
+                    }
+                }
+                if let Some(selection) = new_selection {
+                    self.editor.set_selection(selection);
+                    for r in damage_rects { self.push_damage(r); ctx.damage(r); }
+                    changed = true;
+                }
+                if changed && self.last_drag_redraw.elapsed() >= std::time::Duration::from_millis(16) {
+                    self.last_drag_redraw = std::time::Instant::now();
+                    ctx.request_redraw();
+                }
+                EventResult::HANDLED
+            }
+            Event::Pointer(pointer)
+                if pointer.kind == PointerKind::Up
+                    && pointer.button == Some(PointerButton::Primary)
+                    && self.dragging =>
+            {
+                self.dragging = false;
+                ctx.release_pointer();
+                ctx.request_redraw();
                 EventResult::HANDLED
             }
             Event::Keyboard(key) if key.is_pressed() => {
@@ -446,16 +566,19 @@ impl Widget for OpenWriteEditor {
                             return EventResult::HANDLED;
                         }
                         "x" => {
+                            self.layout_dirty = true;
                             if let Ok(Some(content)) = self.editor.cut() {
                                 write_clipboard(ctx, &content);
                             }
                             return EventResult::HANDLED;
                         }
                         "v" => {
+                            self.layout_dirty = true;
                             paste_clipboard(ctx, self);
                             return EventResult::HANDLED;
                         }
                         "z" => {
+                            self.layout_dirty = true;
                             let _ = if key.modifiers.shift() {
                                 self.editor.redo()
                             } else {
@@ -464,6 +587,7 @@ impl Widget for OpenWriteEditor {
                             return EventResult::HANDLED;
                         }
                         "y" => {
+                            self.layout_dirty = true;
                             let _ = self.editor.redo();
                             return EventResult::HANDLED;
                         }
@@ -488,10 +612,23 @@ impl Widget for OpenWriteEditor {
                         _ => {}
                     }
                 }
-                event_result(self.key_event(key))
+                let old_sel = self.editor.selection();
+                let was_edit_cmd = matches!(keyboard_command(key), Some(KeyboardCommand::Backspace | KeyboardCommand::Delete | KeyboardCommand::InsertParagraphBreak));
+                let result = self.key_event(key);
+                if result.handled {
+                    if was_edit_cmd {
+                        self.layout_dirty = true;
+                    } else {
+                        // Selection/caret movement: keep layout, report damage.
+                        let content = ctx.rect.inset(self.padding);
+                        let origin = content.origin();
+                        for r in self.selection_damage(old_sel, self.editor.selection(), origin) { self.push_damage(r); ctx.damage(r); }
+                    }
+                }
+                event_result(result)
             }
-            Event::Text(text) => event_result(self.text_event(text)),
-            Event::Ime(ime) => event_result(self.ime_event(ime.clone())),
+            Event::Text(text) => { self.layout_dirty = true; event_result(self.text_event(text)) }
+            Event::Ime(ime) => { self.layout_dirty = true; event_result(self.ime_event(ime.clone())) }
             _ => EventResult::IGNORED,
         }
     }
@@ -890,3 +1027,23 @@ mod tests {
         assert!(TextInputClient::caret_rect(&editor).is_some());
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

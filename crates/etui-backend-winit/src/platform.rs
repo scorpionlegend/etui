@@ -1,4 +1,4 @@
-//! The winit implementation of ETUI's platform contract.
+﻿//! The winit implementation of ETUI's platform contract.
 
 use std::collections::HashMap;
 
@@ -50,6 +50,8 @@ impl Platform for WinitPlatform {
             modifiers: ModifiersState::default(),
             cursor_position: Point::ZERO,
             proxy,
+            renderer: etui_render_software::SoftwareRenderer::new(),
+            font_count: 0,
             #[cfg(target_os = "windows")]
             tsf,
         };
@@ -66,6 +68,8 @@ struct WinitApp<'a> {
     modifiers: ModifiersState,
     cursor_position: Point,
     proxy: EventLoopProxy<UserEvent>,
+    renderer: etui_render_software::SoftwareRenderer,
+    font_count: usize,
     #[cfg(target_os = "windows")]
     tsf: Option<TsfThread>,
 }
@@ -145,10 +149,22 @@ impl WinitApp<'_> {
                     let size = win.size();
                     let scale = win.scale_factor();
                     let target = etui_render::renderer::RenderTarget::new(size, scale);
-                    let mut renderer = etui_render_software::SoftwareRenderer::new();
-                    if etui_render::renderer::Renderer::render(&mut renderer, &scene, &target).is_ok() {
+                    if let Some(registry) = self.app.font_registry() {
+                        let count = registry.len();
+                        if count != self.font_count {
+                            self.font_count = count;
+                            self.renderer.set_resources(Box::new(registry));
+                        }
+                    }
+                    let render_result = if damage.is_empty() {
+                        etui_render::renderer::Renderer::render(&mut self.renderer, &scene, &target)
+                    } else {
+                        self.renderer.render_damaged(&scene, &target, &damage)
+                    };
+                    if render_result.is_ok() {
                         let damage_rect = damage.bounds().map(|r| etui_core::geometry::Rect::new(r.x * scale, r.y * scale, r.width * scale, r.height * scale));
-                        present_surface(win.winit_window(), renderer.surface(), damage_rect);
+                        // No damage bounds means full repaint/present.
+                        present_surface(win.winit_window(), self.renderer.surface(), damage_rect);
                     }
                 }
                 if let Some(ime) = self.app.ime_context(window)
@@ -189,6 +205,11 @@ impl ApplicationHandler<UserEvent> for WinitApp<'_> {
                 self.windows.remove(&id);
                 if self.windows.is_empty() {
                     event_loop.exit();
+                }
+            }
+            UserEvent::Redraw(id) => {
+                if let Some(window) = self.windows.get_mut(&id) {
+                    window.request_redraw();
                 }
             }
             UserEvent::Accessibility(event) => {
@@ -364,6 +385,16 @@ impl WindowHost for WinitWindowHost<'_> {
         )?;
         let id = WindowBackend::id(&window);
         self.windows.insert(id, window);
+
+        // Caret blink timer (simple periodic wake).
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(530));
+            if proxy.send_event(UserEvent::Redraw(id)).is_err() {
+                break;
+            }
+        });
+
         Ok(id)
     }
 
@@ -493,3 +524,12 @@ fn present_surface(window: &winit::window::Window, surface: &etui_render_softwar
         }
     }
 }
+
+
+
+
+
+
+
+
+
