@@ -3,8 +3,9 @@
 //! ETUI keeps state explicit: the host owns data and passes it into lowering.
 //! Bindings resolve `@name` references in markup attributes.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// A value that can be referenced from markup as `@name`.
 #[derive(Clone, Debug)]
@@ -16,63 +17,119 @@ pub enum BindingValue {
     List(Vec<Bindings>),
     /// Nested object scope (accessed as `@name.field`).
     Object(Bindings),
+    /// A shared mutable value owned by the host/application. Reads track the
+    /// current version; updates bump it so component instances can detect changes.
+    Shared(SharedValue),
 }
 
 impl BindingValue {
     #[must_use]
     pub fn as_str(&self) -> Option<&str> {
-        match self { Self::String(s) => Some(s), _ => None }
+        match self {
+            Self::String(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+    #[must_use]
+    pub fn as_str_owned(&self) -> Option<String> {
+        match self.resolve_shared() { BindingValue::String(s) => Some(s), _ => None }
     }
     #[must_use]
     pub fn as_number(&self) -> Option<f32> {
-        match self { Self::Number(n) => Some(*n), _ => None }
+        match self.resolve_shared() { BindingValue::Number(n) => Some(n), _ => None }
     }
     #[must_use]
     pub fn as_bool(&self) -> Option<bool> {
-        match self { Self::Bool(b) => Some(*b), _ => None }
+        match self.resolve_shared() { BindingValue::Bool(b) => Some(b), _ => None }
     }
     #[must_use]
-    pub fn as_list(&self) -> Option<&[Bindings]> {
-        match self { Self::List(v) => Some(v), _ => None }
+    pub fn as_list(&self) -> Option<Vec<Bindings>> {
+        match self.resolve_shared() { BindingValue::List(v) => Some(v), _ => None }
     }
     #[must_use]
-    pub fn as_object(&self) -> Option<&Bindings> {
-        match self { Self::Object(o) => Some(o), _ => None }
+    pub fn as_object(&self) -> Option<Bindings> {
+        match self.resolve_shared() { BindingValue::Object(o) => Some(o), _ => None }
+    }
+
+    #[must_use]
+    pub fn resolve_shared(&self) -> BindingValue {
+        match self {
+            Self::Shared(s) => s.get(),
+            other => other.clone(),
+        }
+    }
+
+    #[must_use]
+    pub fn shared(value: BindingValue) -> Self {
+        Self::Shared(SharedValue::new(value))
     }
 }
 
-impl From<&str> for BindingValue {
-    fn from(value: &str) -> Self { Self::String(value.to_owned()) }
-}
-impl From<String> for BindingValue {
-    fn from(value: String) -> Self { Self::String(value) }
-}
-impl From<f32> for BindingValue {
-    fn from(value: f32) -> Self { Self::Number(value) }
-}
-impl From<i32> for BindingValue {
-    fn from(value: i32) -> Self { Self::Number(value as f32) }
-}
-impl From<usize> for BindingValue {
-    fn from(value: usize) -> Self { Self::Number(value as f32) }
-}
-impl From<bool> for BindingValue {
-    fn from(value: bool) -> Self { Self::Bool(value) }
+impl From<&str> for BindingValue { fn from(v: &str) -> Self { Self::String(v.to_owned()) } }
+impl From<String> for BindingValue { fn from(v: String) -> Self { Self::String(v) } }
+impl From<f32> for BindingValue { fn from(v: f32) -> Self { Self::Number(v) } }
+impl From<i32> for BindingValue { fn from(v: i32) -> Self { Self::Number(v as f32) } }
+impl From<bool> for BindingValue { fn from(v: bool) -> Self { Self::Bool(v) } }
+
+/// A shared mutable binding value.
+#[derive(Clone, Debug)]
+pub struct SharedValue {
+    inner: Arc<SharedValueInner>,
 }
 
-/// Named values and callbacks available during lowering.
+#[derive(Debug)]
+struct SharedValueInner {
+    version: AtomicU64,
+    value: Mutex<BindingValue>,
+}
+
+impl SharedValue {
+    #[must_use]
+    pub fn new(value: BindingValue) -> Self {
+        Self { inner: Arc::new(SharedValueInner { version: AtomicU64::new(1), value: Mutex::new(value) }) }
+    }
+    #[must_use]
+    pub fn get(&self) -> BindingValue {
+        self.inner.value.lock().unwrap_or_else(|e| e.into_inner()).clone().resolve_shared()
+    }
+    pub fn set(&self, value: BindingValue) {
+        *self.inner.value.lock().unwrap_or_else(|e| e.into_inner()) = value;
+        self.inner.version.fetch_add(1, Ordering::Relaxed);
+    }
+    #[must_use]
+    pub fn version(&self) -> u64 { self.inner.version.load(Ordering::Relaxed) }
+}
+
+/// Tracks which binding roots were read during lowering/rendering.
+#[derive(Clone, Debug, Default)]
+pub struct DependencyTracker {
+    roots: Arc<Mutex<HashSet<String>>>,
+}
+
+impl DependencyTracker {
+    #[must_use]
+    pub fn new() -> Self { Self::default() }
+    pub fn record(&self, root: &str) {
+        if let Ok(mut g) = self.roots.lock() { g.insert(root.to_owned()); }
+    }
+    #[must_use]
+    pub fn roots(&self) -> HashSet<String> {
+        self.roots.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+}
+
+type Callback = Arc<dyn Fn() + Send + Sync>;
+
+/// Host-provided bindings used during lowering.
 #[derive(Clone, Default)]
 pub struct Bindings {
     values: HashMap<String, BindingValue>,
-    callbacks: HashMap<String, Arc<dyn Fn() + Send + Sync>>,
+    callbacks: HashMap<String, Callback>,
 }
 
 impl std::fmt::Debug for Bindings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Bindings")
-            .field("values", &self.values)
-            .field("callbacks", &self.callbacks.keys().collect::<Vec<_>>())
-            .finish()
+        f.debug_struct("Bindings").field("values", &self.values).field("callbacks", &self.callbacks.keys().collect::<Vec<_>>()).finish()
     }
 }
 
@@ -80,50 +137,74 @@ impl Bindings {
     #[must_use]
     pub fn new() -> Self { Self::default() }
 
-    #[must_use]
-    pub fn with(mut self, name: impl Into<String>, value: impl Into<BindingValue>) -> Self {
-        self.values.insert(name.into(), value.into());
-        self
-    }
-
-    #[must_use]
-    pub fn with_callback(mut self, name: impl Into<String>, callback: impl Fn() + Send + Sync + 'static) -> Self {
-        self.callbacks.insert(name.into(), Arc::new(callback));
-        self
-    }
-
     pub fn insert(&mut self, name: impl Into<String>, value: impl Into<BindingValue>) {
         self.values.insert(name.into(), value.into());
     }
-
-    pub fn insert_callback(&mut self, name: impl Into<String>, callback: impl Fn() + Send + Sync + 'static) {
-        self.callbacks.insert(name.into(), Arc::new(callback));
+    pub fn insert_shared(&mut self, name: impl Into<String>, value: SharedValue) {
+        self.values.insert(name.into(), BindingValue::Shared(value));
+    }
+    pub fn insert_callback<F>(&mut self, name: impl Into<String>, cb: F)
+    where F: Fn() + Send + Sync + 'static {
+        self.callbacks.insert(name.into(), Arc::new(cb));
+    }
+    pub fn insert_callback_arc(&mut self, name: impl Into<String>, cb: Callback) {
+        self.callbacks.insert(name.into(), cb);
     }
 
     #[must_use]
-    pub fn get(&self, path: &[String]) -> Option<&BindingValue> {
+    pub fn get(&self, path: &[String]) -> Option<BindingValue> {
         let (first, rest) = path.split_first()?;
-        let mut current = self.values.get(first)?;
+        let mut cur = self.values.get(first)?.resolve_shared();
         for seg in rest {
-            match current {
-                BindingValue::Object(obj) => { current = obj.values.get(seg)?; }
+            cur = match cur {
+                BindingValue::Object(ref o) => o.get(&[seg.clone()])?,
                 _ => return None,
-            }
+            };
         }
-        Some(current)
+        Some(cur)
     }
 
     #[must_use]
-    pub fn get_callback(&self, name: &str) -> Option<Arc<dyn Fn() + Send + Sync>> {
+    pub fn get_callback(&self, name: &str) -> Option<Callback> {
         self.callbacks.get(name).cloned()
     }
 
-    /// Returns a child scope overlaid with `overlay` values/callbacks.
+    /// Creates a child scope overlaying `overlay` over `self`.
     #[must_use]
     pub fn child(&self, overlay: &Bindings) -> Bindings {
         let mut merged = self.clone();
         for (k, v) in &overlay.values { merged.values.insert(k.clone(), v.clone()); }
         for (k, v) in &overlay.callbacks { merged.callbacks.insert(k.clone(), v.clone()); }
         merged
+    }
+
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool { self.values.contains_key(name) || self.callbacks.contains_key(name) }
+
+    #[must_use]
+    pub fn keys(&self) -> impl Iterator<Item = &String> { self.values.keys() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_value_updates_version() {
+        let s = SharedValue::new(BindingValue::Number(1.0));
+        let v1 = s.version();
+        s.set(BindingValue::Number(2.0));
+        assert!(s.version() > v1);
+        assert_eq!(s.get().as_number(), Some(2.0));
+    }
+
+    #[test]
+    fn bindings_resolve_shared() {
+        let mut b = Bindings::new();
+        let s = SharedValue::new(BindingValue::String("a".into()));
+        b.insert_shared("name", s.clone());
+        assert_eq!(b.get(&["name".into()]).unwrap().as_str_owned().as_deref(), Some("a"));
+        s.set(BindingValue::String("b".into()));
+        assert_eq!(b.get(&["name".into()]).unwrap().as_str_owned().as_deref(), Some("b"));
     }
 }

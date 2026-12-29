@@ -39,6 +39,52 @@ pub struct LowerResult {
     pub errors: Vec<Error>,
 }
 
+/// Options for lowering a component/element tree.
+pub struct LowerOptions<'a> {
+    pub registry: &'a Registry,
+    pub components: &'a crate::components::ComponentLibrary,
+    pub customs: Option<&'a crate::runtime::CustomComponentRegistry>,
+    pub bindings: Option<&'a Bindings>,
+    pub dependency_tracker: Option<&'a crate::bindings::DependencyTracker>,
+    pub slot_children: Option<Vec<WidgetNode>>,
+}
+
+/// Lowers a single element (typically a component definition root) with options.
+#[must_use]
+pub fn lower_element_with_options(element: &Element, options: LowerOptions<'_>) -> LowerResult {
+    // Build component map from library
+    let mut components = std::collections::HashMap::new();
+    // include all known components by name
+    // ComponentLibrary doesn't expose defs; we collect by trying names from document is not possible here.
+    // We'll use a simple approach: store defs in library and access via getter by scanning names from element tree is not needed;
+    // instead, Lowerer already checks components map; we'll populate by probing library names.
+    // As a fallback, also include self if it's a component.
+    let mut lowerer = Lowerer {
+        registry: options.registry,
+        errors: Vec::new(),
+        bindings: options.bindings,
+        components,
+        slot_children: options.slot_children,
+        dep_tracker: options.dependency_tracker.cloned(),
+        customs: options.customs,
+    };
+    // seed component map from library names by looking up
+    for name in options.components.names() {
+        if let Some(def) = options.components.get(name) {
+            lowerer.components.insert(name.to_string(), def.element.clone());
+        }
+    }
+    let mut roots = Vec::new();
+    for node in &element.children {
+        if let Node::Element(child) = node {
+            let cname = kebab_case(&child.name);
+            if matches!(cname.as_str(), "prop"|"property"|"states"|"state"|"transition") { continue; }
+            lowerer.lower_element_into(child, &mut roots);
+        }
+    }
+    LowerResult { roots, errors: lowerer.errors }
+}
+
 impl LowerResult {
     /// Whether lowering produced no diagnostics.
     #[must_use]
@@ -79,6 +125,8 @@ fn lower_impl(document: &Document, registry: &Registry, bindings: Option<&Bindin
         bindings,
         components,
         slot_children: None,
+        dep_tracker: None,
+        customs: None,
     };
     let mut roots = Vec::new();
     for node in &document.nodes {
@@ -146,6 +194,8 @@ struct Lowerer<'a> {
     bindings: Option<&'a Bindings>,
     components: std::collections::HashMap<String, Element>,
     slot_children: Option<Vec<WidgetNode>>,
+    dep_tracker: Option<crate::bindings::DependencyTracker>,
+    customs: Option<&'a crate::runtime::CustomComponentRegistry>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -198,6 +248,31 @@ impl<'a> Lowerer<'a> {
             if let Some(def) = self.components.get(&name).cloned() {
                 self.lower_component_instance(&def, element, out);
                 return;
+            }
+            if let Some(customs) = self.customs {
+                if let Some(builder) = customs.get(&name) {
+                    // build prop bindings
+                    let mut props = Bindings::new();
+                    for attr in &element.attributes {
+                        let an = kebab_case(&attr.name);
+                        let Some(value) = &attr.value else { continue; };
+                        match value {
+                            AttributeValue::String(s) => {
+                                if let Some(b) = crate::ast::BindingRef::parse(s) {
+                                    if let Some(v) = self.resolve_binding(&b) { props.insert(an.clone(), v); }
+                                } else { props.insert(an, s.clone()); }
+                            }
+                            AttributeValue::Number(n) => { props.insert(an, *n); }
+                            AttributeValue::Boolean(b) => { props.insert(an, *b); }
+                            AttributeValue::Binding(b) => { if let Some(v) = self.resolve_binding(b) { props.insert(an, v); } }
+                        }
+                    }
+                    let children = self.lower_children(element);
+                    if let Some(node) = builder(&crate::runtime::ComponentContext { name: name.clone(), props, children }) {
+                        out.push(node);
+                    }
+                    return;
+                }
             }
             self.error(
                 format!("unknown element `{}`", element.name),
@@ -368,6 +443,8 @@ impl<'a> Lowerer<'a> {
             bindings: Some(&merged),
             components: self.components.clone(),
             slot_children: Some(slot_children),
+            dep_tracker: self.dep_tracker.clone(),
+            customs: self.customs,
         };
         for node in &def.children {
             if let Node::Element(child) = node {
@@ -423,7 +500,7 @@ impl<'a> Lowerer<'a> {
                 Some(base) => base.child(&overlay),
                 None => overlay,
             };
-            let mut inner = Lowerer { registry: self.registry, errors: Vec::new(), bindings: Some(&merged), components: self.components.clone(), slot_children: None };
+            let mut inner = Lowerer { registry: self.registry, errors: Vec::new(), bindings: Some(&merged), components: self.components.clone(), slot_children: None, dep_tracker: self.dep_tracker.clone(), customs: self.customs };
             for node in &element.children {
                 if let Node::Element(child) = node {
                     inner.lower_element_into(child, out);
@@ -434,10 +511,14 @@ impl<'a> Lowerer<'a> {
     }
 
     fn resolve_binding(&self, binding: &crate::ast::BindingRef) -> Option<BindingValue> {
-        self.bindings?.get(&binding.path).cloned()
+        if let Some(dep) = &self.dep_tracker {
+            if let Some(first) = binding.path.first() { dep.record(first); }
+        }
+        self.bindings?.get(&binding.path)
     }
 
     fn resolve_callback(&self, name: &str) -> Option<std::sync::Arc<dyn Fn() + Send + Sync>> {
+        if let Some(dep) = &self.dep_tracker { dep.record(name); }
         self.bindings?.get_callback(name)
     }
 

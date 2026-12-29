@@ -19,15 +19,17 @@
 pub mod ast;
 pub mod bindings;
 pub mod components;
+pub mod runtime;
 pub mod lower;
 pub mod parser;
 pub mod registry;
 pub mod span;
 
 pub use ast::{Attribute, AttributeValue, BindingRef, Comment, Document, Element, Node, Text};
-pub use bindings::{BindingValue, Bindings};
-pub use components::{ComponentDef, ComponentLibrary};
-pub use lower::{LowerResult, lower, lower_with_bindings, parse_color};
+pub use bindings::{BindingValue, Bindings, DependencyTracker, SharedValue};
+pub use components::{ComponentDef, ComponentLibrary, PropertyDef, StateDefMeta, TransitionMeta};
+pub use runtime::{ComponentContext, ComponentInstance, CustomComponentRegistry};
+pub use lower::{LowerOptions, LowerResult, lower, lower_element_with_options, lower_with_bindings, parse_color};
 pub use parser::{Error, ParseResult, parse};
 pub use registry::{
     AttributeDef, ChildPolicy, ElementDef, Registry, ValueKind, kebab_case,
