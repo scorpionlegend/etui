@@ -390,3 +390,32 @@ impl WebRunner {
         for l in self.listeners { let _ = l.detach(); }
     }
 }
+
+
+/// Combined DOM listeners for a mounted canvas.
+#[cfg(feature = "web-dom")]
+pub struct WebMount {
+    _pointer: DomListeners,
+    _wheel: DomListeners,
+    _keyboard: DomListeners,
+}
+
+#[cfg(feature = "web-dom")]
+impl WebMount {
+    /// Detaches listeners.
+    pub fn detach(self) -> Result<(), JsValue> {
+        self._pointer.detach()?;
+        self._wheel.detach()?;
+        self._keyboard.detach()?;
+        Ok(())
+    }
+}
+
+/// Mounts pointer/wheel/keyboard DOM listeners for a canvas id.
+#[cfg(feature = "web-dom")]
+pub fn mount_canvas(canvas_id: &str, sink: Rc<RefCell<dyn FnMut(Event)>>) -> Result<WebMount, JsValue> {
+    let pointer = attach_canvas_pointer_listeners(canvas_id, sink.clone())?;
+    let wheel = attach_canvas_wheel_listener(canvas_id, sink.clone())?;
+    let keyboard = attach_window_keyboard_listeners(sink)?;
+    Ok(WebMount { _pointer: pointer, _wheel: wheel, _keyboard: keyboard })
+}
