@@ -271,6 +271,9 @@ impl ApplicationHandler<UserEvent> for WinitApp<'_> {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor_position = convert::logical_position(position, scale);
+                if let Some(window) = self.windows.get_mut(&etui_id) {
+                    window.set_last_cursor_logical(self.cursor_position);
+                }
                 let event = Event::Pointer(self.pointer_event(PointerKind::Move, None));
                 self.dispatch(event_loop, etui_id, event);
             }
@@ -287,8 +290,17 @@ impl ApplicationHandler<UserEvent> for WinitApp<'_> {
                     ElementState::Pressed => PointerKind::Down,
                     ElementState::Released => PointerKind::Up,
                 };
-                let event =
-                    Event::Pointer(self.pointer_event(kind, Some(convert::mouse_button(button))));
+                let button = convert::mouse_button(button);
+                // macOS overlay: start native window drag for title-bar drag rects.
+                #[cfg(target_os = "macos")]
+                if kind == PointerKind::Down && button == etui_core::event::PointerButton::Primary {
+                    if let Some(window) = self.windows.get(&etui_id) {
+                        if window.titlebar_drag_hit(self.cursor_position) && window.begin_titlebar_drag() {
+                            return;
+                        }
+                    }
+                }
+                let event = Event::Pointer(self.pointer_event(kind, Some(button)));
                 self.dispatch(event_loop, etui_id, event);
             }
             WindowEvent::MouseWheel { delta, .. } => {

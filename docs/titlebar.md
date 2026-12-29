@@ -46,6 +46,6 @@ window.set_titlebar_drag_rects(&[drag]);
 ## Platform status / limitations
 
 - **Windows (`etui-backend-winit`)**: real overlay integration implemented (DWM frame extension + `WM_NCCALCSIZE` + `WM_NCHITTEST` subclass). DWM caption buttons are preserved via `DwmDefWindowProc`; drag rectangles are app-declared; resize borders are handled manually. Best-effort and needs manual Windows validation.
-- **macOS (`etui-backend-winit`)**: transparent titlebar + fullsize content view enabled, with traffic-light leading inset metrics. Native drag-region hookup/validation is still pending.
+- **macOS (`etui-backend-winit`)**: transparent titlebar + fullsize content view enabled, with traffic-light leading inset metrics. Drag rects trigger native `drag_window()` on primary mouse down (best-effort). Traffic-light position is not repositioned by ETUI (winit limitation); manual macOS validation pending.
 - **Linux/others**: fallback to native title bar (`overlay_supported == false`). Native decoration/title-bar integration is not wired.
 - Apps should always handle `overlay_supported == false` and keep a native-title-bar fallback layout.

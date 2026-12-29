@@ -48,6 +48,8 @@ pub struct WinitWindow {
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     native_ime: isize,
     titlebar_metrics: TitleBarMetrics,
+    titlebar_drag_rects: Vec<Rect>,
+    last_cursor_logical: Point,
     #[cfg(target_os = "windows")]
     titlebar_hwnd: isize,
 }
@@ -137,6 +139,8 @@ impl WinitWindow {
             tsf: tsf_window,
             native_ime: 0,
             titlebar_metrics,
+            titlebar_drag_rects: Vec::new(),
+            last_cursor_logical: Point::ZERO,
             #[cfg(target_os = "windows")]
             titlebar_hwnd: 0,
         };
@@ -160,6 +164,25 @@ impl WinitWindow {
     /// The underlying winit window ID.
     pub(crate) fn winit_id(&self) -> WinitWindowId {
         self.window.id()
+    }
+
+    pub(crate) fn set_last_cursor_logical(&mut self, pos: Point) { self.last_cursor_logical = pos; }
+    pub(crate) fn last_cursor_logical(&self) -> Point { self.last_cursor_logical }
+    pub(crate) fn titlebar_drag_hit(&self, pos: Point) -> bool {
+        if !self.titlebar_metrics.overlay_supported { return false; }
+        if self.titlebar_drag_rects.is_empty() {
+            return pos.y >= 0.0 && pos.y < self.titlebar_metrics.inset_top;
+        }
+        self.titlebar_drag_rects.iter().any(|r| pos.x >= r.x && pos.x <= r.x + r.width && pos.y >= r.y && pos.y <= r.y + r.height)
+    }
+    pub(crate) fn begin_titlebar_drag(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            // On macOS, winit can start a native window drag.
+            return self.window.drag_window().is_ok();
+        }
+        #[cfg(not(target_os = "macos"))]
+        { false }
     }
 
     /// Forwards a winit event to the window's accessibility adapter.
@@ -329,6 +352,8 @@ impl WindowBackend for WinitWindow {
     }
 
     fn set_titlebar_drag_rects(&mut self, rects: &[Rect]) {
+        self.titlebar_drag_rects.clear();
+        self.titlebar_drag_rects.extend_from_slice(rects);
         #[cfg(target_os = "windows")]
         {
             if self.titlebar_hwnd != 0 {
@@ -337,10 +362,6 @@ impl WindowBackend for WinitWindow {
                 crate::windows_titlebar::set_height(self.titlebar_hwnd, self.titlebar_metrics.inset_top);
                 crate::windows_titlebar::set_drag_rects(self.titlebar_hwnd, rects.to_vec());
             }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = rects;
         }
     }
 
