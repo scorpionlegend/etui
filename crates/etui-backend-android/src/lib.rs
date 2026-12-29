@@ -9,6 +9,7 @@ use etui_core::id::WindowId;
 use etui_platform::capabilities::PlatformCapabilities;
 use etui_platform::platform::{Platform, PlatformApp, PlatformCtx};
 use etui_platform::window::PlatformError;
+use etui_core::clipboard::{Clipboard, ClipboardError};
 use etui_render::renderer::{RenderTarget, Renderer};
 use etui_render_software::SoftwareRenderer;
 
@@ -77,4 +78,17 @@ pub trait AndroidGlue {
 pub struct AndroidImeState {
     pub composing: bool,
     pub text: String,
+}
+
+
+/// Clipboard adapter backed by host glue.
+pub struct AndroidGlueClipboard<'a, G: AndroidGlue + ?Sized>(pub &'a mut G);
+impl<G: AndroidGlue + ?Sized> Clipboard for AndroidGlueClipboard<'_, G> {
+    fn read_text(&mut self) -> Result<Option<String>, ClipboardError> {
+        Ok(self.0.get_clipboard_text())
+    }
+    fn write_text(&mut self, text: &str) -> Result<(), ClipboardError> {
+        self.0.set_clipboard_text(text.to_owned());
+        Ok(())
+    }
 }
