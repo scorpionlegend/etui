@@ -435,9 +435,9 @@ Depends on: M1-M12.
 | macOS native title-bar integration (fullsize content view/transparent titlebar/traffic-light insets) | [x] (best-effort: transparent titlebar + fullsize content view + traffic-light inset metrics + macOS drag-window hook for drag rects; manual macOS validation pending) |
 | Linux native decoration/title-bar integration | [~] (Linux module wired; keeps native decorations and reports fallback because overlay+native-controls is not reliably available across X11/Wayland compositors; cross-platform `drag_window()` hook wired for supported overlay paths; manual Linux validation pending) |
 | Compiled title-bar demo app/binary (native integration, custom tabs/new-tab, native controls, draggable region) | [x] (`crates/etui-backend-winit/examples/titlebar_demo.rs`, compiles) |
-| Manual Windows title-bar runtime validation (resize/maximize/restore/snap/DPI/light-dark) | [ ] (verify tabs/content occupy visible native title-bar region and never disappear during resize) |
-| Windows title-bar hit-test validation (drag rects exclude interactive controls; native caption buttons/resize borders) | [ ] |
-| Title-bar drag-rect guidance/example for excluding interactive controls | [ ] |
+| Manual Windows title-bar runtime validation (resize/maximize/restore/snap/DPI/light-dark) | [~] (automated smoke on Windows: initial full-client overlay confirmed after SWP_FRAMECHANGED fix, resize/maximize/restore/snap-left/right preserved full-client+rendered content; interactive caption-button click, live mouse resize, DPI change, light/dark still need manual confirmation) |
+| Windows title-bar hit-test validation (drag rects exclude interactive controls; native caption buttons/resize borders) | [~] (WM_NCHITTEST smoke: HTCAPTION in drag area, HTCLIENT in body, HTBOTTOMRIGHT on corner; drag rect currently includes full bar in demo by default so interactive controls must be excluded by app) |
+| Title-bar drag-rect guidance/example for excluding interactive controls | [x] (`titlebar_demo.rs` now sets drag rect to empty area only, leaving left controls clickable) |
 
 ## Path to Slint-class apps (priority)
 

@@ -105,10 +105,12 @@ impl PlatformApp for DemoApp {
             let metrics = win.titlebar_metrics();
             if metrics.overlay_supported {
                 let w = win.size().width;
+                // Leave left-side interactive controls clickable; drag only the empty title-bar area.
+                let drag_start = 280.0_f32.max(metrics.leading_inset);
                 let drag = Rect::new(
-                    metrics.leading_inset,
+                    drag_start,
                     0.0,
-                    (w - metrics.leading_inset - metrics.caption_buttons_width).max(0.0),
+                    (w - drag_start - metrics.caption_buttons_width).max(0.0),
                     metrics.inset_top.max(40.0),
                 );
                 win.set_titlebar_drag_rects(&[drag]);
@@ -140,10 +142,12 @@ impl PlatformApp for DemoApp {
 
         let metrics = win.titlebar_metrics();
         if metrics.overlay_supported {
+            // Leave left-side interactive controls clickable; drag only the empty title-bar area.
+            let drag_start = 280.0_f32.max(metrics.leading_inset);
             let drag = Rect::new(
-                metrics.leading_inset,
+                drag_start,
                 0.0,
-                (size.width - metrics.leading_inset - metrics.caption_buttons_width).max(0.0),
+                (size.width - drag_start - metrics.caption_buttons_width).max(0.0),
                 metrics.inset_top.max(40.0),
             );
             win.set_titlebar_drag_rects(&[drag]);
