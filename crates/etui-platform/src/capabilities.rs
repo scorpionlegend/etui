@@ -8,4 +8,6 @@ pub struct PlatformCapabilities {
     pub file_dialogs: bool,
     pub multiple_windows: bool,
     pub drag_drop: bool,
+    /// Native title-bar overlay/content integration is supported.
+    pub native_titlebar_overlay: bool,
 }

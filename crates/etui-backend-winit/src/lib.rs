@@ -21,5 +21,12 @@ mod tsf;
 #[allow(unsafe_code)]
 mod windows_ime;
 
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod windows_titlebar;
+
+#[cfg(target_os = "macos")]
+mod macos_titlebar;
+
 pub use platform::WinitPlatform;
 pub use window::WinitWindow;

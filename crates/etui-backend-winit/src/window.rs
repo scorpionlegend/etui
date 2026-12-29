@@ -6,7 +6,7 @@ use etui_core::geometry::{Point, Rect, Size};
 use etui_core::id::WindowId;
 use etui_core::ime::ImeEvent;
 use etui_platform::accessibility::AccessibilityAdapter;
-use etui_platform::window::{CursorIcon, MonitorInfo, PlatformError, WindowBackend, WindowOptions};
+use etui_platform::window::{CursorIcon, MonitorInfo, PlatformError, TitleBarMetrics, TitleBarMode, WindowBackend, WindowOptions};
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::window::{
@@ -16,6 +16,8 @@ use winit::window::{
 use crate::accessibility::WinitAccessibility;
 #[cfg(target_os = "windows")]
 use crate::tsf::{TsfThread, TsfWindow};
+
+
 
 /// Internal wake-up events sent to the winit event loop.
 #[derive(Debug)]
@@ -45,6 +47,9 @@ pub struct WinitWindow {
     tsf: Option<TsfWindow>,
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     native_ime: isize,
+    titlebar_metrics: TitleBarMetrics,
+    #[cfg(target_os = "windows")]
+    titlebar_hwnd: isize,
 }
 
 impl WinitWindow {
@@ -74,6 +79,12 @@ impl WinitWindow {
             ));
         }
 
+        attributes = match options.theme {
+            etui_platform::window::WindowTheme::System => attributes,
+            etui_platform::window::WindowTheme::Light => attributes.with_theme(Some(winit::window::Theme::Light)),
+            etui_platform::window::WindowTheme::Dark => attributes.with_theme(Some(winit::window::Theme::Dark)),
+        };
+
         let window = event_loop
             .create_window(attributes)
             .map_err(|error| PlatformError::Backend(error.to_string()))?;
@@ -89,6 +100,33 @@ impl WinitWindow {
         let tsf_window = tsf.and_then(|tsf| tsf.attach(&window));
         window.set_visible(true);
 
+        let requested_overlay = matches!(options.title_bar.mode, TitleBarMode::OverlayContent);
+        #[cfg(target_os = "windows")]
+        let titlebar_metrics = {
+            let supported = requested_overlay && options.decorations;
+            let mut m = crate::windows_titlebar::metrics_for_window(&window, options.title_bar.content_height, supported);
+            if !requested_overlay {
+                m.overlay_supported = false;
+                m.inset_top = 0.0;
+                m.caption_buttons_width = 0.0;
+                m.leading_inset = 0.0;
+            }
+            m
+        };
+        #[cfg(target_os = "macos")]
+        let titlebar_metrics = {
+            if requested_overlay && options.decorations {
+                crate::macos_titlebar::apply_overlay(&window, options.title_bar.content_height)
+            } else {
+                TitleBarMetrics::default()
+            }
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let titlebar_metrics = {
+            // Linux/others: native overlay integration not wired; fall back to native title bar.
+            let _ = requested_overlay;
+            TitleBarMetrics::default()
+        };
         let mut native = Self {
             id: WindowId::next(),
             window,
@@ -98,10 +136,23 @@ impl WinitWindow {
             #[cfg(target_os = "windows")]
             tsf: tsf_window,
             native_ime: 0,
+            titlebar_metrics,
+            #[cfg(target_os = "windows")]
+            titlebar_hwnd: 0,
         };
         #[cfg(target_os = "windows")]
         {
             native.native_ime = crate::windows_ime::install(&native.window).unwrap_or(0);
+            if native.titlebar_metrics.overlay_supported {
+                if let Some(hwnd) = crate::windows_titlebar::install(&native.window, options.title_bar.content_height) {
+                    native.titlebar_hwnd = hwnd;
+                } else {
+                    native.titlebar_metrics.overlay_supported = false;
+                    native.titlebar_metrics.inset_top = 0.0;
+                    native.titlebar_metrics.caption_buttons_width = 0.0;
+                    native.titlebar_metrics.leading_inset = 0.0;
+                }
+            }
         }
         Ok(native)
     }
@@ -273,6 +324,26 @@ impl WindowBackend for WinitWindow {
         self.window.available_monitors().map(|m| monitor_info(&m)).collect()
     }
 
+    fn titlebar_metrics(&self) -> TitleBarMetrics {
+        self.titlebar_metrics
+    }
+
+    fn set_titlebar_drag_rects(&mut self, rects: &[Rect]) {
+        #[cfg(target_os = "windows")]
+        {
+            if self.titlebar_hwnd != 0 {
+                let scale = self.window.scale_factor().max(1.0) as f32;
+                crate::windows_titlebar::set_scale(self.titlebar_hwnd, scale);
+                crate::windows_titlebar::set_height(self.titlebar_hwnd, self.titlebar_metrics.inset_top);
+                crate::windows_titlebar::set_drag_rects(self.titlebar_hwnd, rects.to_vec());
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = rects;
+        }
+    }
+
     fn close(&mut self) {
         let _ = self.proxy.send_event(UserEvent::Close(self.id));
     }
@@ -283,6 +354,10 @@ impl Drop for WinitWindow {
         #[cfg(target_os = "windows")]
         if self.native_ime != 0 {
             crate::windows_ime::uninstall(self.native_ime);
+        }
+        #[cfg(target_os = "windows")]
+        if self.titlebar_hwnd != 0 {
+            crate::windows_titlebar::uninstall(self.titlebar_hwnd);
         }
     }
 }

@@ -16,4 +16,4 @@ pub use accessibility::AccessibilityAdapter;
 pub use capabilities::PlatformCapabilities;
 pub use dialog::{FileDialogOptions, FileFilter};
 pub use platform::{Platform, PlatformApp, PlatformCtx, WindowHost};
-pub use window::{CursorIcon, MonitorInfo, PlatformError, WindowBackend, WindowOptions};
+pub use window::{CursorIcon, MonitorInfo, PlatformError, TitleBarMetrics, TitleBarMode, TitleBarOptions, WindowBackend, WindowOptions, WindowTheme};
