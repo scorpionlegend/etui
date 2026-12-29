@@ -431,10 +431,13 @@ Depends on: M1-M12.
 | Full tooling parity (LSP hover/defs/rename/format/code actions, hot reload, Figma import) | [~] (etui-tools: diagnostics/completion/hover/documentSymbol + declared def/refs/rename/codeAction endpoints, tokens import; viewer reloads on file change; full semantic LSP/real watcher/Figma component import pending) |
 | Real web/mobile/embedded runtime + input/IME/clipboard parity | [~] (capability API + host-driven software-render cores for web/android/iOS/embedded; web-dom feature has canvas/RAF/listener/IME/clipboard skeleton wiring; Android/iOS have glue-surface traits only; real native runtime integrations + wasm-tested app mount pending) |
 | Reusable cross-platform native title-bar integration (overlay content, caption controls preserved, drag regions, metrics/capabilities, fallback) | [~] (platform API + TitleBar widget + docs + Windows overlay integration + macOS transparent/fullsize/drag integration + Linux native-decoration fallback/drag hook; manual validation pending) |
-| Real Windows overlay title-bar integration (DWM frame extension + WM_NCHITTEST/WM_NCCALCSIZE subclass, drag-rect hit testing, caption-button preservation) | [x] (best-effort implementation in `etui-backend-winit`; manual Windows validation pending) |
+| Real Windows overlay title-bar integration (DWM frame extension + WM_NCHITTEST/WM_NCCALCSIZE subclass, drag-rect hit testing, caption-button preservation) | [~] (implemented; fixed initial NCCALCSIZE apply via SWP_FRAMECHANGED and resize/full-present path; manual Windows runtime validation pending) |
 | macOS native title-bar integration (fullsize content view/transparent titlebar/traffic-light insets) | [x] (best-effort: transparent titlebar + fullsize content view + traffic-light inset metrics + macOS drag-window hook for drag rects; manual macOS validation pending) |
 | Linux native decoration/title-bar integration | [~] (Linux module wired; keeps native decorations and reports fallback because overlay+native-controls is not reliably available across X11/Wayland compositors; cross-platform `drag_window()` hook wired for supported overlay paths; manual Linux validation pending) |
 | Compiled title-bar demo app/binary (native integration, custom tabs/new-tab, native controls, draggable region) | [x] (`crates/etui-backend-winit/examples/titlebar_demo.rs`, compiles) |
+| Manual Windows title-bar runtime validation (resize/maximize/restore/snap/DPI/light-dark) | [ ] (verify tabs/content occupy visible native title-bar region and never disappear during resize) |
+| Windows title-bar hit-test validation (drag rects exclude interactive controls; native caption buttons/resize borders) | [ ] |
+| Title-bar drag-rect guidance/example for excluding interactive controls | [ ] |
 
 ## Path to Slint-class apps (priority)
 

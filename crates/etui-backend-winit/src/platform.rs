@@ -156,14 +156,31 @@ impl WinitApp<'_> {
                             self.renderer.set_resources(Box::new(registry));
                         }
                     }
+                    let target_px_w = (size.width * scale).round().max(1.0) as u32;
+                    let target_px_h = (size.height * scale).round().max(1.0) as u32;
+                    let surface_resized = self.renderer.surface().width() != target_px_w
+                        || self.renderer.surface().height() != target_px_h;
+                    let full_present = damage.is_empty() || surface_resized;
                     let render_result = if damage.is_empty() {
                         etui_render::renderer::Renderer::render(&mut self.renderer, &scene, &target)
                     } else {
+                        // render_damaged() falls back to full render when the surface resized.
                         self.renderer.render_damaged(&scene, &target, &damage)
                     };
                     if render_result.is_ok() {
-                        let damage_rect = damage.bounds().map(|r| etui_core::geometry::Rect::new(r.x * scale, r.y * scale, r.width * scale, r.height * scale));
-                        // No damage bounds means full repaint/present.
+                        let damage_rect = if full_present {
+                            None
+                        } else {
+                            damage.bounds().map(|r| {
+                                etui_core::geometry::Rect::new(
+                                    r.x * scale,
+                                    r.y * scale,
+                                    r.width * scale,
+                                    r.height * scale,
+                                )
+                            })
+                        };
+                        // None means full repaint/present (required on resize/full damage).
                         present_surface(win.winit_window(), self.renderer.surface(), damage_rect);
                     }
                 }

@@ -16,7 +16,8 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWi
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowPlacement, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
     HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SM_CXFRAME, SM_CYCAPTION, SM_CYFRAME, SW_MAXIMIZE, WINDOWPLACEMENT,
+    SM_CXSIZEFRAME, SM_CXFRAME, SM_CYCAPTION, SM_CYFRAME, SW_MAXIMIZE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WINDOWPLACEMENT,
     WM_NCCALCSIZE, WM_NCHITTEST,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -87,6 +88,16 @@ pub fn install(window: &Window, height_logical: f32) -> Option<isize> {
     };
     unsafe {
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        // Force NCCALCSIZE so the subclass takes effect (window was already created).
+        let _ = SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
     Some(key)
 }
