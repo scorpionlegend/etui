@@ -382,6 +382,7 @@ impl WindowBackend for WinitWindow {
                 let scale = self.window.scale_factor().max(1.0) as f32;
                 crate::windows_titlebar::set_scale(self.titlebar_hwnd, scale);
                 crate::windows_titlebar::set_height(self.titlebar_hwnd, self.titlebar_metrics.inset_top);
+                crate::windows_titlebar::set_caption_buttons_width(self.titlebar_hwnd, self.titlebar_metrics.caption_buttons_width);
                 crate::windows_titlebar::set_drag_rects(self.titlebar_hwnd, rects.to_vec());
             }
         }

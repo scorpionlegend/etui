@@ -11,11 +11,13 @@ use etui_core::geometry::Rect;
 use etui_platform::window::TitleBarMetrics;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DwmDefWindowProc, DwmExtendFrameIntoClientArea};
+use windows_sys::Win32::Foundation::RECT as WinRect;
+use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowPlacement, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
-    HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, SM_CXPADDEDBORDER,
+    HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, SM_CXPADDEDBORDER,
     SM_CXSIZEFRAME, SM_CXFRAME, SM_CYCAPTION, SM_CYFRAME, SW_MAXIMIZE, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WINDOWPLACEMENT,
     WM_NCCALCSIZE, WM_NCHITTEST, WM_WINDOWPOSCHANGED,
@@ -32,6 +34,7 @@ struct State {
     drag_rects: Vec<Rect>,
     scale: f32,
     frame_apply_count: u8,
+    caption_buttons_width_logical: f32,
 }
 
 thread_local! {
@@ -73,6 +76,7 @@ pub fn install(window: &Window, height_logical: f32) -> Option<isize> {
                 drag_rects: Vec::new(),
                 scale,
                 frame_apply_count: 0,
+                caption_buttons_width_logical: (height_logical * 3.5).max(138.0),
             },
         )
     });
@@ -151,6 +155,11 @@ pub fn set_height(hwnd: isize, height_logical: f32) {
             st.height_logical = height_logical.max(0.0);
         }
     });
+}
+
+pub fn set_caption_buttons_width(hwnd: isize, width_logical: f32) {
+    if hwnd == 0 { return; }
+    STATES.with(|s| { if let Some(st) = s.borrow_mut().get_mut(&hwnd) { st.caption_buttons_width_logical = width_logical.max(0.0); } });
 }
 
 pub fn ensure_frame(hwnd: isize) {
@@ -272,6 +281,22 @@ unsafe extern "system" fn subclass_proc(
         let ly = pt.y as f32 / scale;
         let top_h = state.height_logical;
         if ly >= 0.0 && ly < top_h {
+            // Native caption buttons area (right side).
+            let mut client_rc: WinRect = unsafe { std::mem::zeroed() };
+            unsafe { let _ = GetClientRect(hwnd, &mut client_rc); }
+            let client_w_logical = (client_rc.right - client_rc.left) as f32 / scale;
+            let cap_w = state.caption_buttons_width_logical.max(0.0);
+            let cap_left = client_w_logical - cap_w;
+            if cap_w > 0.0 && lx >= cap_left && lx < client_w_logical {
+                let btn_w = (cap_w / 3.0).max(1.0);
+                let idx = ((lx - cap_left) / btn_w).floor() as i32;
+                return match idx {
+                    0 => HTMINBUTTON as LRESULT,
+                    1 => HTMAXBUTTON as LRESULT,
+                    _ => HTCLOSE as LRESULT,
+                };
+            }
+
             // If no explicit drag rects, the whole title-bar area is draggable.
             if state.drag_rects.is_empty() {
                 return HTCAPTION as LRESULT;
