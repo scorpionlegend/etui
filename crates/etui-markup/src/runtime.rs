@@ -5,9 +5,14 @@
 //! when bindings or states change.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use etui::widgets::{WidgetNode, animation::Clock, animation::Easing, state::{StateDef as WidgetStateDef, StateMachine, TransitionSpec}};
+use etui::core::accessibility::{AccessNode, Role};
+use etui::core::event::{Event, EventResult};
+use etui::core::geometry::{Constraints, Rect, Size};
+use etui::widgets::context::{EventCtx, LayoutCtx, MeasureCtx, PaintCtx};
+use etui::widgets::Widget;
 
 use crate::ast::{AttributeValue, Element, Node};
 use crate::bindings::{BindingValue, Bindings, DependencyTracker, SharedValue};
@@ -325,6 +330,17 @@ impl ComponentInstance {
     pub fn invalidate(&mut self) { self.dirty = true; }
 
     #[must_use] pub fn dependencies(&self) -> &HashSet<String> { &self.dependencies }
+
+    /// Takes the last rendered roots, leaving an empty vec.
+    pub fn take_rendered(&mut self) -> Vec<WidgetNode> {
+        std::mem::take(&mut self.last_roots)
+    }
+
+    /// Renders and returns owned nodes (rebuilds only when dirty).
+    pub fn render_owned(&mut self, clock: Option<&dyn Clock>) -> Vec<WidgetNode> {
+        let _ = self.render(clock);
+        self.take_rendered()
+    }
 }
 
 fn binding_eq(a: &BindingValue, b: &BindingValue) -> bool {
@@ -538,5 +554,220 @@ mod tests {
         let _ = b.render(None);
         assert_eq!(a.prop("v").unwrap().as_str_owned().as_deref(), Some("A"));
         assert_eq!(b.prop("v").unwrap().as_str_owned().as_deref(), Some("B"));
+    }
+
+    #[test]
+    fn mounted_component_live_prop_update_and_sync() {
+        use etui::widgets::WidgetTree;
+        use etui::core::geometry::Size;
+        let src = r#"<component name="C"><prop name="v" default="x"/><label text="@v" /></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let inst = ComponentInstance::new(def, Registry::builtin(), lib);
+        let (handle, mut node) = mount_component(inst);
+        let root_id = node.id();
+        assert!(handle.is_mounted());
+        assert_eq!(node.children().len(), 1);
+
+        let mut tree = WidgetTree::new(node);
+        let theme = etui::widgets::Theme::default();
+        let mut text = etui::render::text::SimpleTextSystem::default();
+        tree.layout(&mut text, &theme, Size::new(200.0, 100.0), 1.0);
+
+        handle.set_prop("v", "updated");
+        assert!(handle.is_dirty());
+        let rebuilt = handle.sync(tree.root_mut(), None);
+        assert!(rebuilt);
+        assert_eq!(tree.root().id(), root_id);
+        assert!(!handle.is_dirty());
+
+        handle.unmount();
+        assert!(!handle.is_mounted());
+    }
+
+    #[test]
+    fn mounted_component_shared_binding_propagates() {
+        let src = r#"<component name="C"><prop name="v" default="x"/><label text="@v" /></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let inst = ComponentInstance::new(def, Registry::builtin(), lib);
+        let shared = SharedValue::new(BindingValue::String("a".into()));
+        let (handle, mut node) = mount_component(inst);
+        handle.set_shared_prop("v", shared.clone());
+        assert!(handle.sync(&mut node, None));
+        shared.set(BindingValue::String("b".into()));
+        handle.tick(&ManualClock::new());
+        assert!(handle.is_dirty());
+        assert!(handle.sync(&mut node, None));
+        assert_eq!(handle.prop("v").unwrap().as_str_owned().as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn nested_mounted_components_independent_updates() {
+        let child_src = r#"<component name="Child"><prop name="v" default="x"/><label text="@v" /></component>"#;
+        let child_lib = lib_from(child_src);
+        let child_def = child_lib.get("child").unwrap().clone();
+        let (h1, n1) = mount_component(ComponentInstance::new(child_def.clone(), Registry::builtin(), child_lib.clone()));
+        let (h2, n2) = mount_component(ComponentInstance::new(child_def, Registry::builtin(), child_lib));
+        let mut root = WidgetNode::new(MountedComponentRoot { name: "root".into() });
+        root.push_child(n1);
+        root.push_child(n2);
+        h1.set_prop("v", "one");
+        assert!(h1.sync(root.children_mut().get_mut(0).unwrap(), None));
+        assert!(!h2.is_dirty());
+        assert_eq!(h1.prop("v").unwrap().as_str_owned().as_deref(), Some("one"));
+        assert_eq!(h2.prop("v").unwrap().as_str_owned().as_deref(), Some("x"));
+    }
+}
+
+
+
+/// Shared handle to a mounted component instance.
+#[derive(Clone)]
+pub struct ComponentHandle {
+    inner: Arc<Mutex<ComponentHostState>>,
+}
+
+struct ComponentHostState {
+    instance: ComponentInstance,
+    dirty: bool,
+    mounted: bool,
+}
+
+impl ComponentHandle {
+    #[must_use]
+    pub fn new(instance: ComponentInstance) -> Self {
+        Self { inner: Arc::new(Mutex::new(ComponentHostState { instance, dirty: true, mounted: false })) }
+    }
+
+    pub fn set_prop(&self, name: impl Into<String>, value: impl Into<BindingValue>) {
+        if let Ok(mut g) = self.inner.lock() { g.instance.set_prop(name, value); g.dirty = true; }
+    }
+
+    pub fn set_shared_prop(&self, name: impl Into<String>, value: SharedValue) {
+        if let Ok(mut g) = self.inner.lock() { g.instance.set_shared_prop(name, value); g.dirty = true; }
+    }
+
+    pub fn set_callback<F>(&self, name: impl Into<String>, cb: F)
+    where F: Fn() + Send + Sync + 'static {
+        if let Ok(mut g) = self.inner.lock() { g.instance.set_callback(name, cb); g.dirty = true; }
+    }
+
+    pub fn set_state(&self, clock: &dyn Clock, state: impl Into<String>) {
+        if let Ok(mut g) = self.inner.lock() { g.instance.set_state(clock, state); g.dirty = true; }
+    }
+
+    pub fn snap_state(&self, state: impl Into<String>) {
+        if let Ok(mut g) = self.inner.lock() { g.instance.snap_state(state); g.dirty = true; }
+    }
+
+    pub fn tick(&self, clock: &dyn Clock) {
+        if let Ok(mut g) = self.inner.lock() { g.instance.tick(clock); if g.instance.is_dirty() { g.dirty = true; } }
+    }
+
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.inner.lock().map(|g| g.dirty || g.instance.is_dirty()).unwrap_or(false)
+    }
+
+    #[must_use]
+    pub fn is_mounted(&self) -> bool {
+        self.inner.lock().map(|g| g.mounted).unwrap_or(false)
+    }
+
+    pub fn set_mounted(&self, mounted: bool) {
+        if let Ok(mut g) = self.inner.lock() { g.mounted = mounted; }
+    }
+
+    #[must_use]
+    pub fn prop(&self, name: &str) -> Option<BindingValue> {
+        self.inner.lock().ok().and_then(|g| g.instance.prop(name))
+    }
+
+    #[must_use]
+    pub fn current_state(&self) -> Option<String> {
+        self.inner.lock().ok().and_then(|g| g.instance.current_state().map(|s| s.to_owned()))
+    }
+
+    pub fn with_instance<R>(&self, f: impl FnOnce(&mut ComponentInstance) -> R) -> Option<R> {
+        let mut g = self.inner.lock().ok()?;
+        let r = f(&mut g.instance);
+        if g.instance.is_dirty() { g.dirty = true; }
+        Some(r)
+    }
+
+    /// Syncs rendered children into an already-mounted host node when dirty.
+    /// Returns true if children were rebuilt.
+    pub fn sync(&self, node: &mut WidgetNode, clock: Option<&dyn Clock>) -> bool {
+        let Ok(mut g) = self.inner.lock() else { return false; };
+        if !g.dirty && !g.instance.is_dirty() {
+            return false;
+        }
+        let _ = g.instance.render(clock);
+        let new_children = g.instance.take_rendered();
+        *node.children_mut() = new_children;
+        g.dirty = false;
+        g.mounted = true;
+        true
+    }
+
+    /// Unmounts (marks not mounted). Caller should remove node from tree.
+    pub fn unmount(&self) {
+        if let Ok(mut g) = self.inner.lock() { g.mounted = false; }
+    }
+}
+
+/// Mount a component instance as a widget node. Returns (handle, node).
+/// The node is a plain container whose children are the rendered component output.
+/// Call `handle.sync(&mut node, clock)` before layout when `handle.is_dirty()` to apply live updates.
+#[must_use]
+pub fn mount_component(instance: ComponentInstance) -> (ComponentHandle, WidgetNode) {
+    mount_component_with_clock(instance, None)
+}
+
+/// Mount a component instance as a widget node with an initial clock.
+#[must_use]
+pub fn mount_component_with_clock(instance: ComponentInstance, clock: Option<&dyn Clock>) -> (ComponentHandle, WidgetNode) {
+    let handle = ComponentHandle::new(instance);
+    let children = {
+        let mut g = handle.inner.lock().unwrap();
+        let _ = g.instance.render(clock);
+        let c = g.instance.take_rendered();
+        g.dirty = false;
+        g.mounted = true;
+        c
+    };
+    let mut node = WidgetNode::new(MountedComponentRoot { name: "component-host".into() });
+    for c in children { node.push_child(c); }
+    (handle, node)
+}
+
+/// Minimal container widget used as mounted component root.
+pub struct MountedComponentRoot {
+    name: String,
+}
+
+impl Widget for MountedComponentRoot {
+    fn measure(&mut self, _ctx: &mut MeasureCtx<'_>, children: &mut [WidgetNode], constraints: Constraints) -> Size {
+        let mut w: f32 = 0.0;
+        let mut h: f32 = 0.0;
+        for child in children.iter_mut() {
+            let s = child.measure(_ctx, constraints);
+            w = w.max(s.width);
+            h = h.max(s.height);
+        }
+        if children.is_empty() { return constraints.min; }
+        constraints.constrain(Size::new(w, h))
+    }
+
+    fn layout(&mut self, ctx: &mut LayoutCtx<'_>, children: &mut [WidgetNode], rect: Rect) {
+        for child in children.iter_mut() { child.layout(ctx, rect); }
+    }
+
+    fn paint(&mut self, _ctx: &mut PaintCtx<'_>, _children: &[WidgetNode]) {}
+
+    fn accessibility(&self, node: &mut etui::core::accessibility::AccessNode) {
+        node.role = Role::Generic;
+        node.label = Some(self.name.clone());
     }
 }

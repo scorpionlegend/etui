@@ -29,10 +29,28 @@ inst.set_prop("who", "ETUI");
 let nodes = inst.render(None);
 ```
 
+## Mounting in a running app
+
+```rust
+use etui_markup::{ComponentInstance, ComponentLibrary, Registry, mount_component};
+
+let lib = ComponentLibrary::from_source(src).unwrap();
+let def = lib.get("greeting").unwrap().clone();
+let (handle, mut node) = mount_component(ComponentInstance::new(def, Registry::builtin(), lib));
+// mount `node` into your WidgetNode/Ui tree...
+
+// later (before layout): live update without manual reconstruction
+handle.set_prop("who", "ETUI");
+if handle.is_dirty() { handle.sync(&mut node, None); /* request redraw */ }
+```
+
+`sync()` rebuilds mounted children only when the instance is dirty and preserves the host node identity.
+
 ## Limitations
 
-- No automatic parent->child live prop propagation through a retained widget tree; host updates props on instances.
+- No automatic app-loop redraw scheduling hook; host calls `sync()` before layout when dirty and requests redraw.
+- No automatic parent->child live prop propagation through a retained declarative tree; host wires handles/shared values.
 - No two-way form binding syntax (`bind:`) yet.
-- No per-node invalidation; dirty instance re-lowers its component subtree.
+- No per-node invalidation inside a lowered component; dirty instance re-lowers its subtree (component-granularity invalidation).
 - Import resolution is caller-provided (no filesystem policy in markup crate).
 - Rust<->markup event bridge is callback-based; no typed event payloads yet.
