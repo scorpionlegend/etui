@@ -431,6 +431,10 @@ Depends on: M1-M12.
 | Full tooling parity (LSP hover/defs/rename/format/code actions, hot reload, Figma import) | [~] (etui-tools: diagnostics/completion/hover/documentSymbol + declared def/refs/rename/codeAction endpoints, tokens import; viewer reloads on file change; full semantic LSP/real watcher/Figma component import pending) |
 | Real web/mobile/embedded runtime + input/IME/clipboard parity | [~] (capability API + host-driven software-render cores for web/android/iOS/embedded; web-dom feature has canvas/RAF/listener/IME/clipboard skeleton wiring; Android/iOS have glue-surface traits only; real native runtime integrations + wasm-tested app mount pending) |
 | Reusable cross-platform native title-bar integration (overlay content, caption controls preserved, drag regions, metrics/capabilities, fallback) | [~] (platform API + TitleBar widget + Windows metrics/fallback scaffold + docs; real Windows/macOS/Linux overlay hit-test integration pending) |
+| Real Windows overlay title-bar integration (DWM frame extension + WM_NCHITTEST/WM_NCCALCSIZE subclass, drag-rect hit testing, caption-button preservation) | [ ] |
+| macOS native title-bar integration (fullsize content view/transparent titlebar/traffic-light insets) | [ ] |
+| Linux native decoration/title-bar integration | [ ] |
+| Compiled title-bar demo app/binary (native integration, custom tabs/new-tab, native controls, draggable region) | [ ] |
 
 ## Path to Slint-class apps (priority)
 
