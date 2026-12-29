@@ -1,10 +1,12 @@
 //! Linux native decoration/title-bar integration (best-effort).
 //!
 //! Linux has no single native title-bar API across X11/Wayland and compositors.
-//! ETUI keeps native window decorations by default (safe fallback) and uses
-//! winit drag_window() when an overlay drag rect is hit (wired in platform).
-//! Full "draw into native title bar while preserving native controls" is not
-//! generally available on Linux; CSD would require app-drawn controls.
+//! For overlay mode we use CSD (client-side decorations): disable native
+//! decorations and let the app draw title-bar content/controls. Dragging is
+//! handled via winit::window::Window::drag_window() (wired in platform).
+//! This preserves a usable custom title bar, but caption controls are app-drawn
+//! (not native) because native controls cannot be preserved in a cross-compositor
+//! overlay.
 
 #![cfg(target_os = "linux")]
 
@@ -12,10 +14,14 @@ use etui_platform::window::TitleBarMetrics;
 use winit::window::Window;
 
 /// Best-effort Linux title-bar setup.
-/// Returns metrics indicating native fallback (overlay not supported) unless a
-/// future backend path provides real decoration integration.
-pub fn apply_overlay(_window: &Window, _requested_height: f32) -> TitleBarMetrics {
-    // Keep native decorations/title bar. Overlay-content-in-native-titlebar is
-    // not reliably supported across Linux compositors.
-    TitleBarMetrics::default()
+/// Uses CSD when overlay is requested: removes native decorations and returns
+/// overlay metrics so the app can render its own title bar.
+pub fn apply_overlay(window: &Window, requested_height: f32) -> TitleBarMetrics {
+    window.set_decorations(false);
+    TitleBarMetrics {
+        overlay_supported: true,
+        inset_top: requested_height.max(0.0),
+        caption_buttons_width: 0.0,
+        leading_inset: 0.0,
+    }
 }
