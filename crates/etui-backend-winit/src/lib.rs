@@ -28,5 +28,8 @@ mod windows_titlebar;
 #[cfg(target_os = "macos")]
 mod macos_titlebar;
 
+#[cfg(target_os = "linux")]
+mod linux_titlebar;
+
 pub use platform::WinitPlatform;
 pub use window::WinitWindow;

@@ -123,9 +123,17 @@ impl WinitWindow {
                 TitleBarMetrics::default()
             }
         };
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        #[cfg(target_os = "linux")]
         let titlebar_metrics = {
-            // Linux/others: native overlay integration not wired; fall back to native title bar.
+            if requested_overlay && options.decorations {
+                crate::linux_titlebar::apply_overlay(&window, options.title_bar.content_height)
+            } else {
+                let _ = requested_overlay;
+                TitleBarMetrics::default()
+            }
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let titlebar_metrics = {
             let _ = requested_overlay;
             TitleBarMetrics::default()
         };
@@ -176,13 +184,16 @@ impl WinitWindow {
         self.titlebar_drag_rects.iter().any(|r| pos.x >= r.x && pos.x <= r.x + r.width && pos.y >= r.y && pos.y <= r.y + r.height)
     }
     pub(crate) fn begin_titlebar_drag(&self) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "windows"))]
         {
-            // On macOS, winit can start a native window drag.
+            // macOS/Linux: use winit native drag where supported.
             return self.window.drag_window().is_ok();
         }
-        #[cfg(not(target_os = "macos"))]
-        { false }
+        #[cfg(target_os = "windows")]
+        {
+            // Windows uses WM_NCHITTEST subclass.
+            false
+        }
     }
 
     /// Forwards a winit event to the window's accessibility adapter.

@@ -291,8 +291,9 @@ impl ApplicationHandler<UserEvent> for WinitApp<'_> {
                     ElementState::Released => PointerKind::Up,
                 };
                 let button = convert::mouse_button(button);
-                // macOS overlay: start native window drag for title-bar drag rects.
-                #[cfg(target_os = "macos")]
+                // Desktop overlay: start native window drag for title-bar drag rects.
+                // Windows is excluded because it uses WM_NCHITTEST subclass handling.
+                #[cfg(not(target_os = "windows"))]
                 if kind == PointerKind::Down && button == etui_core::event::PointerButton::Primary {
                     if let Some(window) = self.windows.get(&etui_id) {
                         if window.titlebar_drag_hit(self.cursor_position) && window.begin_titlebar_drag() {
