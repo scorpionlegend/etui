@@ -48,7 +48,7 @@ impl Platform for WebBackend {
         Err(PlatformError::Unsupported("web backend is host-driven; use render_frame/dispatch_event from browser glue".into()))
     }
     fn capabilities(&self) -> PlatformCapabilities {
-        PlatformCapabilities { clipboard_text: false, ime: false, file_dialogs: false, multiple_windows: false, drag_drop: false }
+        PlatformCapabilities { clipboard_text: false, ime: false, file_dialogs: false, multiple_windows: false, drag_drop: false, native_titlebar_overlay: false }
     }
 }
 
