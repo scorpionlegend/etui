@@ -82,3 +82,22 @@ impl WebInputState {
     #[must_use]
     pub fn new() -> Self { Self::default() }
 }
+
+/// Host-driven web runtime helper (for wasm/browser glue).
+pub struct WebRuntime {
+    backend: WebBackend,
+}
+
+impl WebRuntime {
+    #[must_use]
+    pub fn new(size: Size, scale: f32) -> Self { Self { backend: WebBackend::new(size, scale) } }
+    #[must_use] pub fn backend(&self) -> &WebBackend { &self.backend }
+    pub fn backend_mut(&mut self) -> &mut WebBackend { &mut self.backend }
+    pub fn set_viewport(&mut self, size: Size, scale: f32) { self.backend.set_viewport(size, scale); }
+    pub fn dispatch(&self, app: &mut dyn PlatformApp, ctx: &mut PlatformCtx<'_>, window: WindowId, event: &Event) {
+        self.backend.dispatch_event(app, ctx, window, event);
+    }
+    pub fn render(&self, app: &mut dyn PlatformApp, ctx: &mut PlatformCtx<'_>, window: WindowId) -> Result<FrameOutput, PlatformError> {
+        self.backend.render_frame_rgba(app, ctx, window)
+    }
+}
