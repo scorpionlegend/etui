@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, SM_CXPADDEDBORDER,
     SM_CXSIZEFRAME, SM_CXFRAME, SM_CYCAPTION, SM_CYFRAME, SW_MAXIMIZE, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WINDOWPLACEMENT,
-    WM_NCCALCSIZE, WM_NCHITTEST,
+    WM_NCCALCSIZE, WM_NCHITTEST, WM_WINDOWPOSCHANGED,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
@@ -31,6 +31,7 @@ struct State {
     height_logical: f32,
     drag_rects: Vec<Rect>,
     scale: f32,
+    frame_apply_count: u8,
 }
 
 thread_local! {
@@ -71,6 +72,7 @@ pub fn install(window: &Window, height_logical: f32) -> Option<isize> {
                 height_logical,
                 drag_rects: Vec::new(),
                 scale,
+                frame_apply_count: 0,
             },
         )
     });
@@ -89,15 +91,21 @@ pub fn install(window: &Window, height_logical: f32) -> Option<isize> {
     unsafe {
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
         // Force NCCALCSIZE so the subclass takes effect (window was already created).
+        let mut rc = std::mem::zeroed();
+        let _ = GetWindowRect(hwnd, &mut rc);
+        let w = rc.right - rc.left;
+        let h = rc.bottom - rc.top;
         let _ = SetWindowPos(
             hwnd,
             std::ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            rc.left,
+            rc.top,
+            w,
+            h,
+            SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE,
         );
+        // Ensure a repaint picks up the new client area.
+        let _ = windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0);
     }
     Some(key)
 }
@@ -145,6 +153,18 @@ pub fn set_height(hwnd: isize, height_logical: f32) {
     });
 }
 
+pub fn ensure_frame(hwnd: isize) {
+    if hwnd == 0 { return; }
+    unsafe {
+        let hwnd = hwnd as HWND;
+        let mut rc = std::mem::zeroed();
+        let _ = GetWindowRect(hwnd, &mut rc);
+        let w = rc.right - rc.left;
+        let h = rc.bottom - rc.top;
+        let _ = SetWindowPos(hwnd, std::ptr::null_mut(), rc.left, rc.top, w, h, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 fn is_maximized(hwnd: HWND) -> bool {
     unsafe {
         let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
@@ -170,6 +190,19 @@ unsafe extern "system" fn subclass_proc(
         .unwrap_or_default();
     if !state.enabled {
         return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    }
+
+    if msg == WM_WINDOWPOSCHANGED && state.frame_apply_count < 2 {
+        // Winit may do extra setup after creation; force NCCALCSIZE a couple of times.
+        STATES.with(|s| { if let Some(st) = s.borrow_mut().get_mut(&key) { st.frame_apply_count += 1; } });
+        unsafe {
+            let mut rc = std::mem::zeroed();
+            let _ = GetWindowRect(hwnd, &mut rc);
+            let w = rc.right - rc.left;
+            let h = rc.bottom - rc.top;
+            let _ = SetWindowPos(hwnd, std::ptr::null_mut(), rc.left, rc.top, w, h, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        // fall through to default handling
     }
 
     if msg == WM_NCCALCSIZE && wparam != 0 {

@@ -52,6 +52,8 @@ pub struct WinitWindow {
     last_cursor_logical: Point,
     #[cfg(target_os = "windows")]
     titlebar_hwnd: isize,
+    #[cfg(target_os = "windows")]
+    titlebar_frame_ensured: bool,
 }
 
 impl WinitWindow {
@@ -151,6 +153,8 @@ impl WinitWindow {
             last_cursor_logical: Point::ZERO,
             #[cfg(target_os = "windows")]
             titlebar_hwnd: 0,
+            #[cfg(target_os = "windows")]
+            titlebar_frame_ensured: false,
         };
         #[cfg(target_os = "windows")]
         {
@@ -292,6 +296,13 @@ impl WindowBackend for WinitWindow {
     }
 
     fn request_redraw(&mut self) {
+        #[cfg(target_os = "windows")]
+        {
+            if !self.titlebar_frame_ensured && self.titlebar_hwnd != 0 {
+                crate::windows_titlebar::ensure_frame(self.titlebar_hwnd);
+                self.titlebar_frame_ensured = true;
+            }
+        }
         self.window.request_redraw();
     }
 
