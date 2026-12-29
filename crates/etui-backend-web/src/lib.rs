@@ -15,27 +15,47 @@ use etui_render_software::SoftwareRenderer;
 #[cfg(feature = "web-dom")]
 pub mod web_dom;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameOutput {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// Minimal web backend state driven by a browser host layer.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct WebBackend {
     size: Size,
     scale: f32,
+    capabilities: PlatformCapabilities,
+}
+
+impl Default for WebBackend {
+    fn default() -> Self { Self::new(Size::new(0.0, 0.0), 1.0) }
 }
 
 impl WebBackend {
     #[must_use]
-    pub fn new(size: Size, scale: f32) -> Self { Self { size, scale: scale.max(0.1) } }
+    pub fn new(size: Size, scale: f32) -> Self { Self { size, scale: scale.max(0.1), capabilities: PlatformCapabilities { clipboard_text: false, ime: false, file_dialogs: false, multiple_windows: false, drag_drop: false, native_titlebar_overlay: false } } }
 
     pub fn set_viewport(&mut self, size: Size, scale: f32) { self.size = size; self.scale = scale.max(0.1); }
+    #[must_use] pub fn with_capabilities(mut self, capabilities: PlatformCapabilities) -> Self { self.capabilities = capabilities; self }
+    pub fn set_capabilities(&mut self, capabilities: PlatformCapabilities) { self.capabilities = capabilities; }
 
     /// Renders one frame to RGBA pixels for a canvas host to upload.
     pub fn render_frame(&self, app: &mut dyn PlatformApp, ctx: &mut PlatformCtx<'_>, window: WindowId) -> Result<(Vec<u8>, u32, u32), PlatformError> {
+        let f = self.render_frame_rgba(app, ctx, window)?;
+        Ok((f.rgba, f.width, f.height))
+    }
+
+    /// Renders one frame to RGBA pixels for a canvas host to upload.
+    pub fn render_frame_rgba(&self, app: &mut dyn PlatformApp, ctx: &mut PlatformCtx<'_>, window: WindowId) -> Result<FrameOutput, PlatformError> {
         let (scene, _damage) = app.redraw_with_damage(ctx, window)?;
         let mut renderer = SoftwareRenderer::new();
         let target = RenderTarget::new(self.size, self.scale);
         renderer.render(&scene, &target).map_err(|e| PlatformError::Backend(format!("{e:?}")))?;
         let surface = renderer.surface();
-        Ok((surface.pixels().iter().flat_map(|p| p.iter().copied()).collect(), surface.width(), surface.height()))
+        Ok(FrameOutput { rgba: surface.pixels().iter().flat_map(|p| p.iter().copied()).collect(), width: surface.width(), height: surface.height() })
     }
 
     pub fn dispatch_event(&self, app: &mut dyn PlatformApp, ctx: &mut PlatformCtx<'_>, window: WindowId, event: &Event) {
@@ -47,9 +67,7 @@ impl Platform for WebBackend {
     fn run(&mut self, _app: &mut dyn PlatformApp) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported("web backend is host-driven; use render_frame/dispatch_event from browser glue".into()))
     }
-    fn capabilities(&self) -> PlatformCapabilities {
-        PlatformCapabilities { clipboard_text: false, ime: false, file_dialogs: false, multiple_windows: false, drag_drop: false, native_titlebar_overlay: false }
-    }
+    fn capabilities(&self) -> PlatformCapabilities { self.capabilities }
 }
 
 /// Minimal web event/input mapping surface (host-side stub).
