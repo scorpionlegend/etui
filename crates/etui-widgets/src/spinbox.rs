@@ -54,6 +54,17 @@ impl SpinBox {
 }
 
 impl Widget for SpinBox {
+    fn widget_kind(&self) -> &'static str { "spinbox" }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn transfer_state(&mut self, old: &mut dyn crate::widget::Widget) {
+        if let Some(old) = old.as_any_mut().and_then(|a| a.downcast_mut::<SpinBox>()) {
+            self.focused = old.focused;
+            self.rect = old.rect;
+            self.dec_rect = old.dec_rect;
+            self.inc_rect = old.inc_rect;
+        }
+    }
+
     fn measure(&mut self, _ctx: &mut MeasureCtx<'_>, _children: &mut [WidgetNode], constraints: Constraints) -> Size {
         constraints.constrain(Size::new(constraints.max.width.clamp(100.0, 180.0), 28.0))
     }

@@ -84,6 +84,16 @@ impl ComboBox {
 }
 
 impl Widget for ComboBox {
+    fn widget_kind(&self) -> &'static str { "combo-box" }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn transfer_state(&mut self, old: &mut dyn crate::widget::Widget) {
+        if let Some(old) = old.as_any_mut().and_then(|a| a.downcast_mut::<ComboBox>()) {
+            self.open = old.open;
+            self.hovered = old.hovered;
+            self.focused = old.focused;
+        }
+    }
+
     fn measure(
         &mut self,
         ctx: &mut MeasureCtx<'_>,

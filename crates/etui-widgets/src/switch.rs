@@ -40,6 +40,16 @@ impl Switch {
 }
 
 impl Widget for Switch {
+    fn widget_kind(&self) -> &'static str { "switch" }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn transfer_state(&mut self, old: &mut dyn crate::widget::Widget) {
+        if let Some(old) = old.as_any_mut().and_then(|a| a.downcast_mut::<Switch>()) {
+            self.hovered = old.hovered;
+            self.focused = old.focused;
+            self.pressed = old.pressed;
+        }
+    }
+
     fn measure(&mut self, ctx: &mut MeasureCtx<'_>, _children: &mut [WidgetNode], constraints: Constraints) -> Size {
         let style = ctx.theme.text_style();
         let m = ctx.text.measure(&self.label, &style, None);

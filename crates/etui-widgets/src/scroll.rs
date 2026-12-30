@@ -341,6 +341,16 @@ impl Widget for ScrollView {
         Some(self.viewport)
     }
 
+    fn widget_kind(&self) -> &'static str { "scroll-view" }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn transfer_state(&mut self, old: &mut dyn Widget) {
+        if let Some(old) = old.as_any_mut().and_then(|a| a.downcast_mut::<ScrollView>()) {
+            self.offset = old.offset;
+            self.was_at_bottom = old.was_at_bottom;
+            self.clamp_offset();
+        }
+    }
+
     fn access_action(
         &mut self,
         ctx: &mut EventCtx<'_>,

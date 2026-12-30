@@ -284,7 +284,7 @@ impl<'a> Lowerer<'a> {
         // Attribute names must exist in the registry (allow common control attrs).
         for attribute in &element.attributes {
             let attribute_name = kebab_case(&attribute.name);
-            if matches!(attribute_name.as_str(), "visible" | "when" | "on-press" | "on-click") || attribute_name.starts_with("bind-") {
+            if matches!(attribute_name.as_str(), "visible" | "when" | "on-press" | "on-click" | "key") || attribute_name.starts_with("bind-") {
                 continue;
             }
             match definition.attribute_named(&attribute_name) {
@@ -339,7 +339,13 @@ impl<'a> Lowerer<'a> {
         }
 
         let children = self.lower_children(element);
-        if let Some(widget) = self.build(element, &name, children) {
+        if let Some(mut widget) = self.build(element, &name, children) {
+            if let Some(key) = self.string(element, "key") {
+                if out.iter().any(|n| n.key() == Some(key.as_str())) {
+                    self.error(format!("duplicate key `{key}` in sibling elements"), element.name_span);
+                }
+                widget.set_key(key);
+            }
             out.push(widget);
         }
     }
@@ -377,6 +383,8 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_component_instance(&mut self, def: &Element, instance: &Element, out: &mut Vec<WidgetNode>) {
+        let start_len = out.len();
+        let instance_key = self.string(instance, "key");
         let mut overlay = Bindings::new();
         for attr in &instance.attributes {
             let name = kebab_case(&attr.name);
@@ -454,6 +462,14 @@ impl<'a> Lowerer<'a> {
             }
         }
         self.errors.extend(inner.errors);
+        if let Some(key) = instance_key {
+            if out[..start_len].iter().any(|n| n.key() == Some(key.as_str())) {
+                self.error(format!("duplicate key `{key}` in sibling elements"), instance.name_span);
+            }
+            if let Some(node) = out.get_mut(start_len) {
+                node.set_key(key);
+            }
+        }
     }
 
     fn lower_for(&mut self, element: &Element, out: &mut Vec<WidgetNode>) {

@@ -744,6 +744,30 @@ mod tests {
     }
 
     #[test]
+    fn keyed_reorder_preserves_identity() {
+        fn find_by_key(node: &etui::widgets::WidgetNode, key: &str) -> Option<etui::core::id::WidgetId> {
+            if node.key() == Some(key) { return Some(node.id()); }
+            for c in node.children() { if let Some(id) = find_by_key(c, key) { return Some(id); } }
+            None
+        }
+        let src = r#"<component name="C"><prop name="swap" default="false"/><column><if when="@swap"><label key="b" text="B"/><label key="a" text="A"/><else><label key="a" text="A"/><label key="b" text="B"/></else></if></column></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let mut ui = etui::Ui::new(etui::widgets::WidgetNode::new(etui::widgets::Panel::new()));
+        let mounted = MountedComponents::new();
+        mounted.install_auto_sync(&mut ui);
+        let handle = mounted.mount_into(&mut ui, ComponentInstance::new(def, Registry::builtin(), lib));
+        let mut text = etui::render::text::SimpleTextSystem::default();
+        ui.layout(&mut text, etui::core::geometry::Size::new(200.0, 100.0));
+        let a = find_by_key(ui.tree().root(), "a").unwrap();
+        let b = find_by_key(ui.tree().root(), "b").unwrap();
+        handle.set_prop("swap", true);
+        ui.layout(&mut text, etui::core::geometry::Size::new(200.0, 100.0));
+        assert_eq!(find_by_key(ui.tree().root(), "a"), Some(a));
+        assert_eq!(find_by_key(ui.tree().root(), "b"), Some(b));
+    }
+
+    #[test]
     fn mounted_text_input_preserves_editing_state_across_rerender() {
         use etui::core::event::{Event, FocusEvent};
         use etui::core::geometry::Size;

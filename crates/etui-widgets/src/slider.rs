@@ -70,6 +70,17 @@ impl Slider {
 }
 
 impl Widget for Slider {
+    fn widget_kind(&self) -> &'static str { "slider" }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn transfer_state(&mut self, old: &mut dyn crate::widget::Widget) {
+        if let Some(old) = old.as_any_mut().and_then(|a| a.downcast_mut::<Slider>()) {
+            self.dragging = old.dragging;
+            self.hovered = old.hovered;
+            self.focused = old.focused;
+            self.rect = old.rect;
+        }
+    }
+
     fn measure(&mut self, _ctx: &mut MeasureCtx<'_>, _children: &mut [WidgetNode], constraints: Constraints) -> Size {
         constraints.constrain(Size::new(constraints.max.width.clamp(120.0, 260.0), 24.0))
     }

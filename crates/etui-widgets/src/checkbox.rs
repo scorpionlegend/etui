@@ -77,6 +77,16 @@ impl Checkbox {
 }
 
 impl Widget for Checkbox {
+    fn widget_kind(&self) -> &'static str { "checkbox" }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn transfer_state(&mut self, old: &mut dyn crate::widget::Widget) {
+        if let Some(old) = old.as_any_mut().and_then(|a| a.downcast_mut::<Checkbox>()) {
+            self.hovered = old.hovered;
+            self.focused = old.focused;
+            self.pressed = old.pressed;
+        }
+    }
+
     fn measure(
         &mut self,
         ctx: &mut MeasureCtx<'_>,
