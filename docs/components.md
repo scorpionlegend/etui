@@ -50,13 +50,14 @@ Manual `handle.sync(&mut node, clock)` remains available for advanced use.
 ## Bindings / events (partial)
 
 - **Parent->child SharedValue propagation**: single-segment `@prop` bindings preserve `SharedValue` identity when passed to child component props; updating the shared value marks dependent mounted instances dirty (via shared version tracking/wakers).
+- **Managed subscriptions**: `SharedValue::subscribe()` returns a `Subscription` handle (drop/disconnect); `SharedValue::set()` skips redundant notifications when value is unchanged. `ComponentHandle` tracks/replaces subscriptions and clears them on unmount.
 - **Two-way (supported inputs)**: `bind-checked="@prop"` (checkbox) and `bind-value="@prop"` (slider/spinbox) wire initial value + change callback to a `SharedValue` (guarded against redundant updates).
 - **Typed callbacks**: `CallbackArg` + `set_typed_callback`/`insert_typed_callback`/`emit` (backward compat with no-arg callbacks kept).
 
 ## Limitations
 
 - Auto-sync is via Ui pre-layout hook; app still requests redraw from the waker/callback.
-- Declarative parent->child wiring is SharedValue-based (not a full dependency graph solver); no automatic cleanup of all SharedValue subscriptions on unmount.
+- Declarative parent->child wiring is SharedValue-based (managed subscriptions + no-redundant-notify guards), but not a full dependency graph solver for arbitrary computed expressions.
 - Two-way bindings implemented only for checkbox/slider/spinbox (`bind-checked`/`bind-value`); text-input/switch/combo not wired yet.
 - No per-node invalidation inside a lowered component; dirty instance re-lowers its subtree (component-granularity invalidation).
 - Import resolution is caller-provided (no filesystem policy in markup crate).

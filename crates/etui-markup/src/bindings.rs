@@ -79,6 +79,27 @@ pub struct SharedValue {
 
 type WakeFn = Arc<dyn Fn() + Send + Sync>;
 
+/// Opaque subscription id for a shared-value waker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SubscriptionId(u64);
+
+/// Handle that disconnects a shared-value subscription on drop.
+#[derive(Debug)]
+pub struct Subscription {
+    inner: Arc<SharedValueInner>,
+    id: SubscriptionId,
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        if let Ok(mut w) = self.inner.wakers.lock() {
+            if let Some(slot) = w.iter_mut().find(|(id, _)| *id == self.id) {
+                slot.1 = None;
+            }
+        }
+    }
+}
+
 /// Typed callback payload.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CallbackArg {
@@ -91,7 +112,8 @@ pub enum CallbackArg {
 struct SharedValueInner {
     version: AtomicU64,
     value: Mutex<BindingValue>,
-    wakers: Mutex<Vec<WakeFn>>,
+    wakers: Mutex<Vec<(SubscriptionId, Option<WakeFn>)>>,
+    next_sub: AtomicU64,
 }
 
 impl std::fmt::Debug for SharedValueInner {
@@ -106,13 +128,25 @@ impl std::fmt::Debug for SharedValueInner {
 impl SharedValue {
     #[must_use]
     pub fn new(value: BindingValue) -> Self {
-        Self { inner: Arc::new(SharedValueInner { version: AtomicU64::new(1), value: Mutex::new(value), wakers: Mutex::new(Vec::new()) }) }
+        Self { inner: Arc::new(SharedValueInner { version: AtomicU64::new(1), value: Mutex::new(value), wakers: Mutex::new(Vec::new()), next_sub: AtomicU64::new(1) }) }
     }
     #[must_use]
     pub fn get(&self) -> BindingValue {
         self.inner.value.lock().unwrap_or_else(|e| e.into_inner()).clone().resolve_shared()
     }
     pub fn set(&self, value: BindingValue) {
+        {
+            let mut g = self.inner.value.lock().unwrap_or_else(|e| e.into_inner());
+            if binding_eq(&g, &value) {
+                return; // no redundant notifications
+            }
+            *g = value;
+        }
+        self.inner.version.fetch_add(1, Ordering::Relaxed);
+        self.notify();
+    }
+    /// Sets value without equality check (used for forcing refresh).
+    pub fn set_force(&self, value: BindingValue) {
         *self.inner.value.lock().unwrap_or_else(|e| e.into_inner()) = value;
         self.inner.version.fetch_add(1, Ordering::Relaxed);
         self.notify();
@@ -121,13 +155,37 @@ impl SharedValue {
     pub fn version(&self) -> u64 { self.inner.version.load(Ordering::Relaxed) }
 
     /// Registers a wake callback invoked when the value changes.
-    pub fn subscribe(&self, wake: WakeFn) {
-        if let Ok(mut w) = self.inner.wakers.lock() { w.push(wake); }
+    /// Returns a subscription handle that disconnects on drop.
+    pub fn subscribe(&self, wake: WakeFn) -> Subscription {
+        let id = SubscriptionId(self.inner.next_sub.fetch_add(1, Ordering::Relaxed));
+        if let Ok(mut w) = self.inner.wakers.lock() {
+            // compact dead slots occasionally
+            if w.len() > 16 && w.iter().any(|(_, f)| f.is_none()) {
+                w.retain(|(_, f)| f.is_some());
+            }
+            w.push((id, Some(wake)));
+        }
+        Subscription { inner: self.inner.clone(), id }
+    }
+
+    /// Number of active subscriptions (for tests/diagnostics).
+    #[must_use]
+    pub fn subscriber_count(&self) -> usize {
+        self.inner.wakers.lock().map(|w| w.iter().filter(|(_, f)| f.is_some()).count()).unwrap_or(0)
     }
 
     fn notify(&self) {
-        let wakers = self.inner.wakers.lock().map(|w| w.clone()).unwrap_or_default();
+        let wakers: Vec<WakeFn> = self.inner.wakers.lock().map(|w| w.iter().filter_map(|(_, f)| f.clone()).collect()).unwrap_or_default();
         for w in wakers { w(); }
+    }
+}
+
+fn binding_eq(a: &BindingValue, b: &BindingValue) -> bool {
+    match (a.resolve_shared(), b.resolve_shared()) {
+        (BindingValue::String(x), BindingValue::String(y)) => x == y,
+        (BindingValue::Number(x), BindingValue::Number(y)) => (x - y).abs() < f32::EPSILON,
+        (BindingValue::Bool(x), BindingValue::Bool(y)) => x == y,
+        _ => false,
     }
 }
 

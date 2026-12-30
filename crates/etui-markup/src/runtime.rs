@@ -344,6 +344,15 @@ impl ComponentInstance {
         std::mem::take(&mut self.last_roots)
     }
 
+    #[must_use]
+    pub fn shared_props_snapshot(&self) -> Vec<(String, SharedValue)> {
+        let mut out = self.shared_values.clone().into_iter().collect::<Vec<_>>();
+        for (k,v) in self.props.shared_entries() {
+            if !self.shared_values.contains_key(&k) { out.push((k,v)); }
+        }
+        out
+    }
+
     /// Renders and returns owned nodes (rebuilds only when dirty).
     pub fn render_owned(&mut self, clock: Option<&dyn Clock>) -> Vec<WidgetNode> {
         let _ = self.render(clock);
@@ -666,12 +675,16 @@ struct ComponentHostState {
     dirty: bool,
     mounted: bool,
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Active shared-value subscriptions (kept alive until replaced/unmount).
+    subscriptions: Vec<crate::bindings::Subscription>,
+    /// Prop names we've subscribed for (to avoid duplicates).
+    subscribed_props: std::collections::HashSet<String>,
 }
 
 impl ComponentHandle {
     #[must_use]
     pub fn new(instance: ComponentInstance) -> Self {
-        Self { inner: Arc::new(Mutex::new(ComponentHostState { instance, dirty: true, mounted: false, waker: None })) }
+        Self { inner: Arc::new(Mutex::new(ComponentHostState { instance, dirty: true, mounted: false, waker: None, subscriptions: Vec::new(), subscribed_props: std::collections::HashSet::new() })) }
     }
 
     pub fn set_prop(&self, name: impl Into<String>, value: impl Into<BindingValue>) {
@@ -687,8 +700,30 @@ impl ComponentHandle {
     pub fn set_shared_prop(&self, name: impl Into<String>, value: SharedValue) {
         let waker = {
             let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            let name = name.into();
             let w = g.waker.clone();
-            if let Some(w) = &w { value.subscribe(w.clone()); }
+            if let Some(w) = &w {
+                // replace subscription for same prop name
+                if g.subscribed_props.insert(name.clone()) {
+                    g.subscriptions.push(value.subscribe(w.clone()));
+                } else {
+                    // rebuild subscriptions for this prop: keep others, re-add
+                    // simple strategy: drop all and resubscribe tracked shared props
+                    // (small N; correctness > micro-optim)
+                    g.subscriptions.retain(|_| true); // keep; we'll just add a fresh one and allow old to be dropped on replacement
+                    // remove old by replacing set: track by prop not possible with opaque handle; use coarse reset
+                    g.subscriptions.clear();
+                    g.subscribed_props.clear();
+                    g.subscribed_props.insert(name.clone());
+                    // resubscribe known shared props from instance
+                    for (k, sv) in g.instance.shared_props_snapshot() {
+                        if k == name { continue; }
+                        g.subscribed_props.insert(k);
+                        g.subscriptions.push(sv.subscribe(w.clone()));
+                    }
+                    g.subscriptions.push(value.subscribe(w.clone()));
+                }
+            }
             g.instance.set_shared_prop(name, value);
             g.dirty = true;
             w
@@ -790,7 +825,16 @@ impl ComponentHandle {
 
     /// Sets a wake callback called when the component becomes dirty.
     pub fn set_waker_arc(&self, f: Arc<dyn Fn() + Send + Sync>) {
-        if let Ok(mut g) = self.inner.lock() { g.waker = Some(f); }
+        if let Ok(mut g) = self.inner.lock() {
+            g.waker = Some(f.clone());
+            // subscribe to known shared props once
+            g.subscriptions.clear();
+            g.subscribed_props.clear();
+            for (k, sv) in g.instance.shared_props_snapshot() {
+                g.subscribed_props.insert(k);
+                g.subscriptions.push(sv.subscribe(f.clone()));
+            }
+        }
     }
 
     /// Clears the wake callback.
@@ -814,8 +858,14 @@ impl ComponentHandle {
     }
 
     /// Unmounts (marks not mounted). Caller should remove node from tree.
+    /// Disconnects active shared-value subscriptions.
     pub fn unmount(&self) {
-        if let Ok(mut g) = self.inner.lock() { g.mounted = false; }
+        if let Ok(mut g) = self.inner.lock() {
+            g.mounted = false;
+            g.subscriptions.clear();
+            g.subscribed_props.clear();
+            g.waker = None;
+        }
     }
 }
 
