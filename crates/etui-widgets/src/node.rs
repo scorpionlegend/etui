@@ -20,6 +20,7 @@ use crate::widget::Widget;
 /// same footing.
 pub struct WidgetNode {
     id: WidgetId,
+    key: Option<String>,
     widget: Box<dyn Widget>,
     children: Vec<WidgetNode>,
     rect: Rect,
@@ -38,6 +39,7 @@ impl WidgetNode {
     pub fn with_id(id: WidgetId, widget: impl Widget) -> Self {
         Self {
             id,
+            key: None,
             widget: Box::new(widget),
             children: Vec::new(),
             rect: Rect::ZERO,
@@ -49,6 +51,24 @@ impl WidgetNode {
     #[must_use]
     pub fn id(&self) -> WidgetId {
         self.id
+    }
+
+    /// Stable reconciliation key, if any.
+    #[must_use]
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// Sets a stable reconciliation key.
+    #[must_use]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// Sets a stable reconciliation key in place.
+    pub fn set_key(&mut self, key: impl Into<String>) {
+        self.key = Some(key.into());
     }
 
     /// The node's rectangle from the last layout.
@@ -275,4 +295,88 @@ impl WidgetNode {
         }
         node
     }
+
+    /// Reconciles this node against a freshly rendered node, preserving identity/state when compatible.
+    pub fn reconcile_with(&mut self, mut new: WidgetNode) {
+        let old_kind = self.widget.widget_kind();
+        let new_kind = new.widget.widget_kind();
+        let same_kind = !old_kind.is_empty() && old_kind == new_kind;
+        if same_kind {
+            // transfer state from old widget into new widget, then install new widget
+            new.widget.transfer_state(self.widget.as_mut());
+            self.widget = new.widget;
+        } else {
+            self.widget = new.widget;
+        }
+        self.key = new.key;
+        reconcile_children(&mut self.children, new.children);
+    }
+}
+
+/// Reconciles old children against new children, preserving matching nodes.
+pub fn reconcile_children(old: &mut Vec<WidgetNode>, new_children: Vec<WidgetNode>) {
+    if old.is_empty() {
+        *old = new_children;
+        return;
+    }
+    if new_children.is_empty() {
+        old.clear();
+        return;
+    }
+
+    use std::collections::HashMap;
+    let mut keyed: HashMap<String, usize> = HashMap::new();
+    for (i, n) in old.iter().enumerate() {
+        if let Some(k) = &n.key {
+            keyed.insert(k.clone(), i);
+        }
+    }
+    let mut used_old: Vec<bool> = vec![false; old.len()];
+    let mut result: Vec<WidgetNode> = Vec::with_capacity(new_children.len());
+    let mut pos_cursor = 0usize;
+    for new_child in new_children {
+        let mut matched_idx: Option<usize> = None;
+        if let Some(k) = &new_child.key {
+            if let Some(&idx) = keyed.get(k) {
+                if !used_old[idx] {
+                    let ok = old[idx].widget.widget_kind();
+                    let nk = new_child.widget.widget_kind();
+                    let kinds_ok = if ok.is_empty() || nk.is_empty() { true } else { ok == nk };
+                    if kinds_ok { matched_idx = Some(idx); }
+                }
+            }
+        }
+        if matched_idx.is_none() {
+            while pos_cursor < old.len() && used_old[pos_cursor] { pos_cursor += 1; }
+            if pos_cursor < old.len() {
+                let old_child = &old[pos_cursor];
+                let old_keyed = old_child.key.is_some();
+                let new_keyed = new_child.key.is_some();
+                let kinds_ok = {
+                    let ok = old_child.widget.widget_kind();
+                    let nk = new_child.widget.widget_kind();
+                    if ok.is_empty() || nk.is_empty() { true } else { ok == nk }
+                };
+                if !old_keyed && !new_keyed && kinds_ok {
+                    matched_idx = Some(pos_cursor);
+                }
+                // keyed mismatch: do not positional-match
+            }
+        }
+        if let Some(idx) = matched_idx {
+            used_old[idx] = true;
+            let mut old_node = std::mem::replace(&mut old[idx], WidgetNode::with_id(WidgetId::next(), Placeholder));
+            old_node.reconcile_with(new_child);
+            result.push(old_node);
+            if idx == pos_cursor { pos_cursor += 1; }
+        } else {
+            result.push(new_child);
+        }
+    }
+    *old = result;
+}
+
+struct Placeholder;
+impl Widget for Placeholder {
+    fn measure(&mut self, _ctx: &mut MeasureCtx<'_>, _children: &mut [WidgetNode], constraints: Constraints) -> Size { constraints.min }
 }

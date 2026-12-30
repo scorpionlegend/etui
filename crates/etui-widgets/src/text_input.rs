@@ -725,6 +725,31 @@ impl Widget for TextInput {
         node.actions.push(AccessAction::Focus);
         node.actions.push(AccessAction::SetValue(self.text.clone()));
     }
+
+    fn widget_kind(&self) -> &'static str { "text-input" }
+
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+
+    fn transfer_state(&mut self, old: &mut dyn Widget) {
+        let Some(old) = old.as_any_mut().and_then(|a| a.downcast_mut::<TextInput>()) else { return; };
+        // Preserve interaction/editing state. Keep new widget's config (placeholder/font/on_change/bound_source).
+        self.focused = old.focused;
+        self.caret_visible = old.caret_visible;
+        self.caret_rect = old.caret_rect;
+        self.baseline = old.baseline;
+        self.preedit = old.preedit.clone();
+        // If the new widget has same text (or bound source will sync), preserve cursor/selection.
+        // If text differs, clamp to new text.
+        if self.text == old.text {
+            self.cursor = old.cursor;
+            self.anchor = old.anchor;
+        } else {
+            // keep new text (from new props/bound source) but clamp selection
+            let max = self.text.len();
+            self.cursor = floor_boundary(&self.text, old.cursor.min(max));
+            self.anchor = floor_boundary(&self.text, old.anchor.min(max));
+        }
+    }
 }
 
 #[cfg(test)]

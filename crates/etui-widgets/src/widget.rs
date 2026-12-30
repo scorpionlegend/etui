@@ -125,4 +125,14 @@ pub trait Widget: 'static {
     fn grid_span(&self) -> (usize, usize) {
         (1, 1)
     }
+
+    /// Stable widget kind for reconciliation. Widgets with different kinds should not transfer state.
+    fn widget_kind(&self) -> &'static str { "" }
+
+    /// Transfers interaction state from `old` into `self` during reconciliation.
+    /// Called when node is being reused. Implementations should downcast and only copy compatible state.
+    fn transfer_state(&mut self, _old: &mut dyn Widget) {}
+
+    /// Downcast support for reconciliation/state transfer.
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { None }
 }

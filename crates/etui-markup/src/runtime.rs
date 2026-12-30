@@ -138,9 +138,10 @@ impl ComponentInstance {
             if self.props.contains(&p.name) { continue; }
             if let Some(default) = &p.default_value {
                 // parse default as bool/number/string
-                if let Some(b) = parse_bool(default) { self.props.insert(p.name.clone(), b); }
-                else if let Ok(n) = default.parse::<f32>() { self.props.insert(p.name.clone(), n); }
-                else { self.props.insert(p.name.clone(), default.clone()); }
+                let v = if let Some(b) = parse_bool(default) { BindingValue::Bool(b) }
+                else if let Ok(n) = default.parse::<f32>() { BindingValue::Number(n) }
+                else { BindingValue::String(default.clone()) };
+                self.props.insert(p.name.clone(), BindingValue::shared(v));
             }
         }
     }
@@ -180,6 +181,12 @@ impl ComponentInstance {
     pub fn set_prop(&mut self, name: impl Into<String>, value: impl Into<BindingValue>) {
         let name = name.into();
         let value = value.into();
+        // preserve SharedValue identity if already shared
+        if let Some(BindingValue::Shared(existing)) = self.props.get_raw(&[name.clone()]) {
+            let changed = !binding_eq(&existing.get(), &value);
+            if changed { existing.set(value); self.dirty = true; }
+            return;
+        }
         let changed = match (self.props.get(&[name.clone()]), &value) {
             (Some(old), newv) => !binding_eq(&old, newv),
             (None, _) => true,
@@ -735,6 +742,58 @@ mod tests {
         h2.unmount();
         assert_eq!(shared.subscriber_count(), 0);
     }
+
+    #[test]
+    fn mounted_text_input_preserves_editing_state_across_rerender() {
+        use etui::core::event::{Event, FocusEvent};
+        use etui::core::geometry::Size;
+        use etui::core::accessibility::AccessAction;
+        let src = r#"<component name="C"><prop name="label" default="Name"/><prop name="value" default="hello"/><column><label text="@label"/><text-input bind-value="@value" /></column></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let mut ui = etui::Ui::new(etui::widgets::WidgetNode::new(etui::widgets::Panel::new()));
+        let mounted = MountedComponents::new();
+        mounted.install_auto_sync(&mut ui);
+        let handle = mounted.mount_into(&mut ui, ComponentInstance::new(def, Registry::builtin(), lib));
+        let mut text = etui::render::text::SimpleTextSystem::default();
+        ui.layout(&mut text, Size::new(300.0, 120.0));
+
+        fn find_text_input(node: &etui::widgets::WidgetNode) -> Option<etui::core::id::WidgetId> {
+            if node.widget().widget_kind() == "text-input" { return Some(node.id()); }
+            for c in node.children() { if let Some(id) = find_text_input(c) { return Some(id); } }
+            None
+        }
+        fn input_info(node: &mut etui::widgets::WidgetNode, id: etui::core::id::WidgetId) -> Option<(String, std::ops::Range<usize>)> {
+            if node.id() == id {
+                let any = node.widget_mut().as_any_mut()?;
+                let inp = any.downcast_mut::<etui::widgets::TextInput>()?;
+                return Some((inp.text().to_owned(), inp.selection()));
+            }
+            for c in node.children_mut() { if let Some(v) = input_info(c, id) { return Some(v); } }
+            None
+        }
+
+        let input_id = find_text_input(ui.tree().root()).expect("text input");
+        let mut services = etui::widgets::context::EventServices::default();
+        ui.dispatch(&Event::Focus(FocusEvent::Gained), &mut services);
+        let mut services = etui::widgets::context::EventServices::default();
+        ui.dispatch_accessibility(input_id, AccessAction::Focus, &mut services);
+        let mut services = etui::widgets::context::EventServices::default();
+        ui.dispatch(&Event::Text("!".into()), &mut services);
+
+        let (before_text, before_sel) = input_info(ui.tree_mut().root_mut(), input_id).expect("input");
+        assert!(before_text.ends_with('!'));
+
+        // trigger unrelated rerender
+        handle.set_prop("label", "Renamed");
+        ui.layout(&mut text, Size::new(300.0, 120.0));
+
+        let input_id2 = find_text_input(ui.tree().root()).expect("text input after");
+        assert_eq!(input_id2, input_id); // identity preserved
+        let (after_text, after_sel) = input_info(ui.tree_mut().root_mut(), input_id2).expect("input after");
+        assert_eq!(after_text, before_text);
+        assert_eq!(after_sel, before_sel);
+    }
 }
 
 
@@ -896,7 +955,7 @@ impl ComponentHandle {
     }
 
     /// Syncs rendered children into an already-mounted host node when dirty.
-    /// Returns true if children were rebuilt.
+    /// Returns true if children were rebuilt/synced.
     pub fn sync(&self, node: &mut WidgetNode, clock: Option<&dyn Clock>) -> bool {
         let Ok(mut g) = self.inner.lock() else { return false; };
         if !g.dirty && !g.instance.is_dirty() {
@@ -904,7 +963,7 @@ impl ComponentHandle {
         }
         let _ = g.instance.render(clock);
         let new_children = g.instance.take_rendered();
-        *node.children_mut() = new_children;
+        etui::widgets::node::reconcile_children(node.children_mut(), new_children);
         g.dirty = false;
         g.mounted = true;
         true
