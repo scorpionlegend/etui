@@ -206,6 +206,12 @@ impl ComponentInstance {
         self.dirty = true;
     }
 
+    pub fn set_typed_callback<F>(&mut self, name: impl Into<String>, cb: F)
+    where F: Fn(crate::bindings::CallbackArg) + Send + Sync + 'static {
+        self.callbacks.insert_typed_callback(name, cb);
+        self.dirty = true;
+    }
+
     /// Sets the active named state. If a matching transition exists, it is used.
     pub fn set_state(&mut self, clock: &dyn Clock, state: impl Into<String>) {
         let state = state.into();
@@ -272,12 +278,14 @@ impl ComponentInstance {
                 changed = true;
             }
         }
-        // detect shared prop version changes
-        let shared: Vec<(String, SharedValue)> = self.shared_values.iter().map(|(k,v)| (k.clone(), v.clone())).collect();
+        // detect shared prop version changes (explicit + any SharedValue in props)
+        let mut shared: Vec<(String, SharedValue)> = self.shared_values.iter().map(|(k,v)| (k.clone(), v.clone())).collect();
+        shared.extend(self.props.shared_entries());
         for (name, v) in shared {
             let ver = v.version();
             if self.shared_versions.get(&name).copied() != Some(ver) {
-                self.shared_versions.insert(name, ver);
+                self.shared_versions.insert(name.clone(), ver);
+                self.shared_values.insert(name, v);
                 changed = true;
             }
         }
@@ -693,6 +701,17 @@ impl ComponentHandle {
         let waker = {
             let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
             g.instance.set_callback(name, cb);
+            g.dirty = true;
+            g.waker.clone()
+        };
+        if let Some(w) = waker { w(); }
+    }
+
+    pub fn set_typed_callback<F>(&self, name: impl Into<String>, cb: F)
+    where F: Fn(crate::bindings::CallbackArg) + Send + Sync + 'static {
+        let waker = {
+            let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            g.instance.set_typed_callback(name, cb);
             g.dirty = true;
             g.waker.clone()
         };

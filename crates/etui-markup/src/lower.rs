@@ -284,7 +284,7 @@ impl<'a> Lowerer<'a> {
         // Attribute names must exist in the registry (allow common control attrs).
         for attribute in &element.attributes {
             let attribute_name = kebab_case(&attribute.name);
-            if matches!(attribute_name.as_str(), "visible" | "when" | "on-press" | "on-click") {
+            if matches!(attribute_name.as_str(), "visible" | "when" | "on-press" | "on-click") || attribute_name.starts_with("bind-") {
                 continue;
             }
             match definition.attribute_named(&attribute_name) {
@@ -384,7 +384,7 @@ impl<'a> Lowerer<'a> {
             match value {
                 AttributeValue::String(s) => {
                     if let Some(b) = crate::ast::BindingRef::parse(s) {
-                        if let Some(v) = self.resolve_binding(&b) { overlay.insert(name.clone(), v); }
+                        if let Some(v) = self.resolve_binding_raw(&b) { overlay.insert(name.clone(), v); }
                         if let Some(cb) = self.resolve_callback(&b.path.join(".")) {
                             let cb2 = cb.clone();
                             overlay.insert_callback(name.clone(), move || cb2());
@@ -396,7 +396,7 @@ impl<'a> Lowerer<'a> {
                 AttributeValue::Number(n) => { overlay.insert(name.clone(), *n); }
                 AttributeValue::Boolean(b) => { overlay.insert(name.clone(), *b); }
                 AttributeValue::Binding(b) => {
-                    if let Some(v) = self.resolve_binding(b) { overlay.insert(name.clone(), v); }
+                    if let Some(v) = self.resolve_binding_raw(b) { overlay.insert(name.clone(), v); }
                     if let Some(cb) = self.resolve_callback(&b.path.join(".")) {
                         let cb2 = cb.clone();
                         overlay.insert_callback(name.clone(), move || cb2());
@@ -517,9 +517,33 @@ impl<'a> Lowerer<'a> {
         self.bindings?.get(&binding.path)
     }
 
+    fn resolve_binding_raw(&self, binding: &crate::ast::BindingRef) -> Option<BindingValue> {
+        if let Some(dep) = &self.dep_tracker {
+            if let Some(first) = binding.path.first() { dep.record(first); }
+        }
+        self.bindings?.get_raw(&binding.path)
+    }
+
     fn resolve_callback(&self, name: &str) -> Option<std::sync::Arc<dyn Fn() + Send + Sync>> {
         if let Some(dep) = &self.dep_tracker { dep.record(name); }
         self.bindings?.get_callback(name)
+    }
+
+    fn resolve_shared_binding(&self, binding: &crate::ast::BindingRef) -> Option<crate::bindings::SharedValue> {
+        if let Some(dep) = &self.dep_tracker { if let Some(first) = binding.path.first() { dep.record(first); } }
+        match self.bindings?.get_raw(&binding.path)? {
+            BindingValue::Shared(s) => Some(s),
+            other => Some(crate::bindings::SharedValue::new(other)),
+        }
+    }
+
+    fn binding_ref_from_attr(&self, element: &Element, name: &str) -> Option<crate::ast::BindingRef> {
+        let attr = attribute(element, name)?;
+        match &attr.value {
+            Some(AttributeValue::Binding(b)) => Some(b.clone()),
+            Some(AttributeValue::String(s)) => crate::ast::BindingRef::parse(s),
+            _ => None,
+        }
     }
 
     fn build(
@@ -702,6 +726,16 @@ impl<'a> Lowerer<'a> {
                 let mut w = Checkbox::new(label);
                 if let Some(v) = self.boolean(element, "checked") { w = w.checked(v); }
                 if let Some(v) = self.boolean(element, "enabled") { w = w.enabled(v); }
+                if let Some(binding) = self.binding_ref_from_attr(element, "bind-checked") {
+                    if let Some(shared) = self.resolve_shared_binding(&binding) {
+                        if let Some(v) = shared.get().as_bool() { w = w.checked(v); }
+                        let shared2 = shared.clone();
+                        w = w.on_change(move |v| {
+                            let cur = shared2.get().as_bool();
+                            if cur != Some(v) { shared2.set(BindingValue::Bool(v)); }
+                        });
+                    }
+                }
                 WidgetNode::new(w)
             }
             "combo-box" => {
@@ -888,19 +922,45 @@ impl<'a> Lowerer<'a> {
             "slider" => {
                 let min = self.number(element, "min").unwrap_or(0.0);
                 let max = self.number(element, "max").unwrap_or(100.0);
-                let value = self.number(element, "value").unwrap_or(min);
+                let mut value = self.number(element, "value").unwrap_or(min);
+                let mut bound = None;
+                if let Some(binding) = self.binding_ref_from_attr(element, "bind-value") {
+                    if let Some(shared) = self.resolve_shared_binding(&binding) {
+                        if let Some(v) = shared.get().as_number() { value = v; }
+                        bound = Some(shared);
+                    }
+                }
                 let mut slider = Slider::new(min, max, value);
                 if let Some(step) = self.number(element, "step") { slider = slider.step(step); }
                 if let Some(enabled) = self.boolean(element, "enabled") { slider = slider.enabled(enabled); }
+                if let Some(shared) = bound {
+                    slider = slider.on_change(move |v| {
+                        let cur = shared.get().as_number();
+                        if cur.map(|c| (c - v).abs() > f32::EPSILON).unwrap_or(true) { shared.set(BindingValue::Number(v)); }
+                    });
+                }
                 WidgetNode::new(slider)
             }
             "spin-box" => {
                 let min = self.number(element, "min").unwrap_or(0.0);
                 let max = self.number(element, "max").unwrap_or(100.0);
-                let value = self.number(element, "value").unwrap_or(min);
+                let mut value = self.number(element, "value").unwrap_or(min);
+                let mut bound = None;
+                if let Some(binding) = self.binding_ref_from_attr(element, "bind-value") {
+                    if let Some(shared) = self.resolve_shared_binding(&binding) {
+                        if let Some(v) = shared.get().as_number() { value = v; }
+                        bound = Some(shared);
+                    }
+                }
                 let mut spin = SpinBox::new(min, max, value);
                 if let Some(step) = self.number(element, "step") { spin = spin.step(step); }
                 if let Some(enabled) = self.boolean(element, "enabled") { spin = spin.enabled(enabled); }
+                if let Some(shared) = bound {
+                    spin = spin.on_change(move |v| {
+                        let cur = shared.get().as_number();
+                        if cur.map(|c| (c - v).abs() > f32::EPSILON).unwrap_or(true) { shared.set(BindingValue::Number(v)); }
+                    });
+                }
                 WidgetNode::new(spin)
             }
             "separator" => {

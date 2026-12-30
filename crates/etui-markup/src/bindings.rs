@@ -79,6 +79,15 @@ pub struct SharedValue {
 
 type WakeFn = Arc<dyn Fn() + Send + Sync>;
 
+/// Typed callback payload.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CallbackArg {
+    None,
+    Bool(bool),
+    Number(f32),
+    Text(String),
+}
+
 struct SharedValueInner {
     version: AtomicU64,
     value: Mutex<BindingValue>,
@@ -141,17 +150,19 @@ impl DependencyTracker {
 }
 
 type Callback = Arc<dyn Fn() + Send + Sync>;
+type TypedCallback = Arc<dyn Fn(CallbackArg) + Send + Sync>;
 
 /// Host-provided bindings used during lowering.
 #[derive(Clone, Default)]
 pub struct Bindings {
     values: HashMap<String, BindingValue>,
     callbacks: HashMap<String, Callback>,
+    typed_callbacks: HashMap<String, TypedCallback>,
 }
 
 impl std::fmt::Debug for Bindings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Bindings").field("values", &self.values).field("callbacks", &self.callbacks.keys().collect::<Vec<_>>()).finish()
+        f.debug_struct("Bindings").field("values", &self.values).field("callbacks", &self.callbacks.keys().collect::<Vec<_>>()).field("typed_callbacks", &self.typed_callbacks.keys().collect::<Vec<_>>()).finish()
     }
 }
 
@@ -173,6 +184,23 @@ impl Bindings {
         self.callbacks.insert(name.into(), cb);
     }
 
+    pub fn insert_typed_callback<F>(&mut self, name: impl Into<String>, cb: F)
+    where F: Fn(CallbackArg) + Send + Sync + 'static {
+        self.typed_callbacks.insert(name.into(), Arc::new(cb));
+    }
+
+    #[must_use]
+    pub fn get_typed_callback(&self, name: &str) -> Option<TypedCallback> {
+        self.typed_callbacks.get(name).cloned()
+    }
+
+    pub fn emit(&self, name: &str, arg: CallbackArg) {
+        if let Some(cb) = self.typed_callbacks.get(name) { cb(arg.clone()); }
+        if matches!(arg, CallbackArg::None) {
+            if let Some(cb) = self.callbacks.get(name) { cb(); }
+        }
+    }
+
     #[must_use]
     pub fn get(&self, path: &[String]) -> Option<BindingValue> {
         let (first, rest) = path.split_first()?;
@@ -182,6 +210,19 @@ impl Bindings {
                 BindingValue::Object(ref o) => o.get(&[seg.clone()])?,
                 _ => return None,
             };
+        }
+        Some(cur)
+    }
+
+    /// Like `get` but preserves `SharedValue` identity for single-segment paths.
+    #[must_use]
+    pub fn get_raw(&self, path: &[String]) -> Option<BindingValue> {
+        let (first, rest) = path.split_first()?;
+        let raw = self.values.get(first)?.clone();
+        if rest.is_empty() { return Some(raw); }
+        let mut cur = raw.resolve_shared();
+        for seg in rest {
+            cur = match cur { BindingValue::Object(ref o) => o.get(&[seg.clone()])?, _ => return None };
         }
         Some(cur)
     }
@@ -197,6 +238,7 @@ impl Bindings {
         let mut merged = self.clone();
         for (k, v) in &overlay.values { merged.values.insert(k.clone(), v.clone()); }
         for (k, v) in &overlay.callbacks { merged.callbacks.insert(k.clone(), v.clone()); }
+        for (k, v) in &overlay.typed_callbacks { merged.typed_callbacks.insert(k.clone(), v.clone()); }
         merged
     }
 
@@ -205,6 +247,11 @@ impl Bindings {
 
     #[must_use]
     pub fn keys(&self) -> impl Iterator<Item = &String> { self.values.keys() }
+
+    #[must_use]
+    pub fn shared_entries(&self) -> Vec<(String, SharedValue)> {
+        self.values.iter().filter_map(|(k,v)| match v { BindingValue::Shared(s) => Some((k.clone(), s.clone())), _ => None }).collect()
+    }
 }
 
 #[cfg(test)]
