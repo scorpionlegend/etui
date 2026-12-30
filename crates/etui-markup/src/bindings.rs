@@ -334,4 +334,91 @@ mod tests {
         s.set(BindingValue::String("b".into()));
         assert_eq!(b.get(&["name".into()]).unwrap().as_str_owned().as_deref(), Some("b"));
     }
+
+    #[test]
+    fn shared_subscription_drop_stops_notifications() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let shared = SharedValue::new(BindingValue::Number(1.0));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits2 = hits.clone();
+        let sub = shared.subscribe(Arc::new(move || { hits2.fetch_add(1, Ordering::Relaxed); }));
+        assert_eq!(shared.subscriber_count(), 1);
+        shared.set(BindingValue::Number(2.0));
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+        drop(sub);
+        assert_eq!(shared.subscriber_count(), 0);
+        shared.set(BindingValue::Number(3.0));
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn shared_subscription_multiple_independent() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let shared = SharedValue::new(BindingValue::Bool(false));
+        let a = Arc::new(AtomicUsize::new(0));
+        let b = Arc::new(AtomicUsize::new(0));
+        let a2 = a.clone();
+        let b2 = b.clone();
+        let sub_a = shared.subscribe(Arc::new(move || { a2.fetch_add(1, Ordering::Relaxed); }));
+        let sub_b = shared.subscribe(Arc::new(move || { b2.fetch_add(1, Ordering::Relaxed); }));
+        assert_eq!(shared.subscriber_count(), 2);
+        shared.set(BindingValue::Bool(true));
+        assert_eq!(a.load(Ordering::Relaxed), 1);
+        assert_eq!(b.load(Ordering::Relaxed), 1);
+        drop(sub_a);
+        assert_eq!(shared.subscriber_count(), 1);
+        shared.set(BindingValue::Bool(false));
+        assert_eq!(a.load(Ordering::Relaxed), 1);
+        assert_eq!(b.load(Ordering::Relaxed), 2);
+        drop(sub_b);
+        assert_eq!(shared.subscriber_count(), 0);
+    }
+
+    #[test]
+    fn shared_set_skips_redundant_but_set_force_notifies() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let shared = SharedValue::new(BindingValue::Number(1.0));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits2 = hits.clone();
+        let _sub = shared.subscribe(Arc::new(move || { hits2.fetch_add(1, Ordering::Relaxed); }));
+        shared.set(BindingValue::Number(1.0));
+        assert_eq!(hits.load(Ordering::Relaxed), 0);
+        shared.set_force(BindingValue::Number(1.0));
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn shared_subscription_repeated_subscribe_drop_no_accumulation() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let shared = SharedValue::new(BindingValue::Number(0.0));
+        let hits = Arc::new(AtomicUsize::new(0));
+        for i in 0..30 {
+            let hits2 = hits.clone();
+            let sub = shared.subscribe(Arc::new(move || { hits2.fetch_add(1, Ordering::Relaxed); }));
+            shared.set(BindingValue::Number(i as f32 + 1.0));
+            drop(sub);
+        }
+        assert_eq!(shared.subscriber_count(), 0);
+        assert_eq!(hits.load(Ordering::Relaxed), 30);
+        shared.set(BindingValue::Number(999.0));
+        assert_eq!(hits.load(Ordering::Relaxed), 30);
+    }
+
+    #[test]
+    fn shared_dead_slot_compaction() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let shared = SharedValue::new(BindingValue::Number(0.0));
+        let mut subs = Vec::new();
+        for _ in 0..20 {
+            let hits = Arc::new(AtomicUsize::new(0));
+            let hits2 = hits.clone();
+            subs.push(shared.subscribe(Arc::new(move || { hits2.fetch_add(1, Ordering::Relaxed); })));
+        }
+        assert_eq!(shared.subscriber_count(), 20);
+        // drop half
+        subs.truncate(10);
+        // next subscribe triggers compaction path opportunistically
+        let _sub = shared.subscribe(Arc::new(|| {}));
+        assert_eq!(shared.subscriber_count(), 11);
+    }
 }

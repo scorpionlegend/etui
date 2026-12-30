@@ -660,6 +660,81 @@ mod tests {
         ui.layout(&mut text, etui::core::geometry::Size::new(200.0, 100.0));
         assert!(!handle.is_dirty());
     }
+
+    #[test]
+    fn unmount_clears_subscriptions_and_no_wake_after_unmount() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let src = r#"<component name="C"><prop name="v" default="x"/><label text="@v" /></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let mut ui = etui::Ui::new(etui::widgets::WidgetNode::new(etui::widgets::Panel::new()));
+        let mounted = MountedComponents::new();
+        let wake_count = Arc::new(AtomicUsize::new(0));
+        let wc = wake_count.clone();
+        mounted.install_auto_sync_with_waker(&mut ui, move || { wc.fetch_add(1, Ordering::Relaxed); });
+        let handle = mounted.mount_into(&mut ui, ComponentInstance::new(def, Registry::builtin(), lib));
+        let shared = SharedValue::new(BindingValue::String("a".into()));
+        handle.set_shared_prop("v", shared.clone());
+        assert!(shared.subscriber_count() >= 1);
+        let before = wake_count.load(Ordering::Relaxed);
+        handle.unmount();
+        assert_eq!(shared.subscriber_count(), 0);
+        shared.set(BindingValue::String("b".into()));
+        assert_eq!(wake_count.load(Ordering::Relaxed), before); // no wake
+    }
+
+    #[test]
+    fn shared_prop_rebind_replaces_subscription() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let src = r#"<component name="C"><prop name="v" default="x"/><label text="@v" /></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let mut ui = etui::Ui::new(etui::widgets::WidgetNode::new(etui::widgets::Panel::new()));
+        let mounted = MountedComponents::new();
+        let wake_count = Arc::new(AtomicUsize::new(0));
+        let wc = wake_count.clone();
+        mounted.install_auto_sync_with_waker(&mut ui, move || { wc.fetch_add(1, Ordering::Relaxed); });
+        let handle = mounted.mount_into(&mut ui, ComponentInstance::new(def, Registry::builtin(), lib));
+
+        let s1 = SharedValue::new(BindingValue::String("a".into()));
+        let s2 = SharedValue::new(BindingValue::String("b".into()));
+        handle.set_shared_prop("v", s1.clone());
+        assert_eq!(s1.subscriber_count(), 1);
+        handle.set_shared_prop("v", s2.clone());
+        assert_eq!(s1.subscriber_count(), 0); // old disconnected
+        assert_eq!(s2.subscriber_count(), 1);
+        let before = wake_count.load(Ordering::Relaxed);
+        s1.set(BindingValue::String("z".into()));
+        assert_eq!(wake_count.load(Ordering::Relaxed), before);
+        s2.set(BindingValue::String("c".into()));
+        assert!(wake_count.load(Ordering::Relaxed) > before);
+    }
+
+    #[test]
+    fn multiple_components_share_shared_value_independently() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let src = r#"<component name="C"><prop name="v" default="x"/><label text="@v" /></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let mut ui = etui::Ui::new(etui::widgets::WidgetNode::new(etui::widgets::Panel::new()));
+        let mounted = MountedComponents::new();
+        let wake_count = Arc::new(AtomicUsize::new(0));
+        let wc = wake_count.clone();
+        mounted.install_auto_sync_with_waker(&mut ui, move || { wc.fetch_add(1, Ordering::Relaxed); });
+        let h1 = mounted.mount_into(&mut ui, ComponentInstance::new(def.clone(), Registry::builtin(), lib.clone()));
+        let h2 = mounted.mount_into(&mut ui, ComponentInstance::new(def, Registry::builtin(), lib));
+        let shared = SharedValue::new(BindingValue::String("a".into()));
+        h1.set_shared_prop("v", shared.clone());
+        h2.set_shared_prop("v", shared.clone());
+        assert_eq!(shared.subscriber_count(), 2);
+        let before = wake_count.load(Ordering::Relaxed);
+        shared.set(BindingValue::String("b".into()));
+        assert!(wake_count.load(Ordering::Relaxed) >= before + 1);
+        h1.unmount();
+        assert_eq!(shared.subscriber_count(), 1);
+        h2.unmount();
+        assert_eq!(shared.subscriber_count(), 0);
+    }
 }
 
 
@@ -675,16 +750,14 @@ struct ComponentHostState {
     dirty: bool,
     mounted: bool,
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Active shared-value subscriptions (kept alive until replaced/unmount).
-    subscriptions: Vec<crate::bindings::Subscription>,
-    /// Prop names we've subscribed for (to avoid duplicates).
-    subscribed_props: std::collections::HashSet<String>,
+    /// Active shared-value subscriptions per prop name (drop disconnects).
+    subscriptions: HashMap<String, crate::bindings::Subscription>,
 }
 
 impl ComponentHandle {
     #[must_use]
     pub fn new(instance: ComponentInstance) -> Self {
-        Self { inner: Arc::new(Mutex::new(ComponentHostState { instance, dirty: true, mounted: false, waker: None, subscriptions: Vec::new(), subscribed_props: std::collections::HashSet::new() })) }
+        Self { inner: Arc::new(Mutex::new(ComponentHostState { instance, dirty: true, mounted: false, waker: None, subscriptions: HashMap::new() })) }
     }
 
     pub fn set_prop(&self, name: impl Into<String>, value: impl Into<BindingValue>) {
@@ -703,26 +776,8 @@ impl ComponentHandle {
             let name = name.into();
             let w = g.waker.clone();
             if let Some(w) = &w {
-                // replace subscription for same prop name
-                if g.subscribed_props.insert(name.clone()) {
-                    g.subscriptions.push(value.subscribe(w.clone()));
-                } else {
-                    // rebuild subscriptions for this prop: keep others, re-add
-                    // simple strategy: drop all and resubscribe tracked shared props
-                    // (small N; correctness > micro-optim)
-                    g.subscriptions.retain(|_| true); // keep; we'll just add a fresh one and allow old to be dropped on replacement
-                    // remove old by replacing set: track by prop not possible with opaque handle; use coarse reset
-                    g.subscriptions.clear();
-                    g.subscribed_props.clear();
-                    g.subscribed_props.insert(name.clone());
-                    // resubscribe known shared props from instance
-                    for (k, sv) in g.instance.shared_props_snapshot() {
-                        if k == name { continue; }
-                        g.subscribed_props.insert(k);
-                        g.subscriptions.push(sv.subscribe(w.clone()));
-                    }
-                    g.subscriptions.push(value.subscribe(w.clone()));
-                }
+                // replace only this prop's subscription
+                g.subscriptions.insert(name.clone(), value.subscribe(w.clone()));
             }
             g.instance.set_shared_prop(name, value);
             g.dirty = true;
@@ -827,12 +882,10 @@ impl ComponentHandle {
     pub fn set_waker_arc(&self, f: Arc<dyn Fn() + Send + Sync>) {
         if let Ok(mut g) = self.inner.lock() {
             g.waker = Some(f.clone());
-            // subscribe to known shared props once
+            // resubscribe known shared props (replace existing)
             g.subscriptions.clear();
-            g.subscribed_props.clear();
             for (k, sv) in g.instance.shared_props_snapshot() {
-                g.subscribed_props.insert(k);
-                g.subscriptions.push(sv.subscribe(f.clone()));
+                g.subscriptions.insert(k, sv.subscribe(f.clone()));
             }
         }
     }
@@ -863,7 +916,6 @@ impl ComponentHandle {
         if let Ok(mut g) = self.inner.lock() {
             g.mounted = false;
             g.subscriptions.clear();
-            g.subscribed_props.clear();
             g.waker = None;
         }
     }
