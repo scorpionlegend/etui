@@ -51,7 +51,7 @@ Manual `handle.sync(&mut node, clock)` remains available for advanced use.
 
 - **Parent->child SharedValue propagation**: single-segment `@prop` bindings preserve `SharedValue` identity when passed to child component props; updating the shared value marks dependent mounted instances dirty (via shared version tracking/wakers).
 - **Managed subscriptions**: `SharedValue::subscribe()` returns a `Subscription` handle (drop/disconnect); `SharedValue::set()` skips redundant notifications when value is unchanged; `set_force()` notifies unconditionally. `ComponentHandle` tracks per-prop subscriptions (rebind replaces only that prop), clears them on unmount, and resubscribes known shared props when waker is set.
-- **Two-way (supported inputs)**: `bind-checked="@prop"` (checkbox) and `bind-value="@prop"` (slider/spinbox) wire initial value + change callback to a `SharedValue` (guarded against redundant updates).
+- **Two-way (supported inputs)**: `bind-checked="@prop"` (checkbox), `bind-value="@prop"` (slider/spinbox), and `bind-value="@prop"` (text-input) wire initial value + change callback to a `SharedValue` (guarded against redundant updates). TextInput also supports `bind_source(...)`/`on_change(...)` for Rust API parity; external source sync preserves cursor/selection and skips active preedit.
 - **Typed callbacks**: `CallbackArg` + `set_typed_callback`/`insert_typed_callback`/`emit` (backward compat with no-arg callbacks kept).
 
 ## Limitations

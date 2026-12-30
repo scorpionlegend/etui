@@ -26,8 +26,10 @@ struct Preedit {
     cursor: Option<Range<usize>>,
 }
 
+type TextChange = Box<dyn FnMut(String) + 'static>;
+type TextSource = std::sync::Arc<dyn Fn() -> String + Send + Sync>;
+
 /// A minimal single-line text field with IME support.
-#[derive(Clone, Debug)]
 pub struct TextInput {
     text: String,
     cursor: usize,
@@ -40,6 +42,40 @@ pub struct TextInput {
     padding: Edges,
     placeholder: String,
     font_size: Option<f32>,
+    on_change: Option<TextChange>,
+    bound_source: Option<TextSource>,
+}
+
+impl std::fmt::Debug for TextInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TextInput")
+            .field("text", &self.text)
+            .field("cursor", &self.cursor)
+            .field("anchor", &self.anchor)
+            .field("preedit", &self.preedit)
+            .field("focused", &self.focused)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Clone for TextInput {
+    fn clone(&self) -> Self {
+        Self {
+            text: self.text.clone(),
+            cursor: self.cursor,
+            anchor: self.anchor,
+            preedit: self.preedit.clone(),
+            focused: self.focused,
+            caret_visible: self.caret_visible,
+            caret_rect: self.caret_rect,
+            baseline: self.baseline,
+            padding: self.padding,
+            placeholder: self.placeholder.clone(),
+            font_size: self.font_size,
+            on_change: None,
+            bound_source: self.bound_source.clone(),
+        }
+    }
 }
 
 impl Default for TextInput {
@@ -64,6 +100,8 @@ impl TextInput {
             padding: Edges::new(6.0, 8.0, 6.0, 8.0),
             placeholder: String::new(),
             font_size: None,
+            on_change: None,
+            bound_source: None,
         }
     }
 
@@ -101,6 +139,21 @@ impl TextInput {
         self
     }
 
+    /// Registers a callback invoked when the user changes text.
+    #[must_use]
+    pub fn on_change(mut self, cb: impl FnMut(String) + 'static) -> Self {
+        self.on_change = Some(Box::new(cb));
+        self
+    }
+
+    /// Binds text to an external source. During paint/measure/event the widget
+    /// syncs from this source when different (preserving cursor/selection).
+    #[must_use]
+    pub fn bind_source(mut self, source: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        self.bound_source = Some(std::sync::Arc::new(source));
+        self
+    }
+
     /// The current text.
     #[must_use]
     pub fn text(&self) -> &str {
@@ -113,6 +166,21 @@ impl TextInput {
         self.cursor = self.text.len();
         self.anchor = self.cursor;
         self.preedit = None;
+    }
+
+    /// Updates text only when different, preserving cursor/selection when possible.
+    /// Returns true if text changed.
+    pub fn set_text_if_different(&mut self, text: impl Into<String>) -> bool {
+        let text = text.into();
+        if text == self.text {
+            return false;
+        }
+        self.text = text;
+        let max = self.text.len();
+        self.cursor = floor_boundary(&self.text, self.cursor.min(max));
+        self.anchor = floor_boundary(&self.text, self.anchor.min(max));
+        // Do not disturb active preedit unless it no longer fits? keep preedit.
+        true
     }
 
     /// The selected byte range.
@@ -147,6 +215,7 @@ impl TextInput {
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
         self.anchor = self.cursor;
+        self.emit_change();
     }
 
     fn move_cursor(&mut self, forward: bool, extend: bool) {
@@ -162,6 +231,7 @@ impl TextInput {
 
     fn backspace(&mut self) -> bool {
         if self.delete_selection() {
+            self.emit_change();
             return true;
         }
         if self.cursor == 0 {
@@ -171,11 +241,13 @@ impl TextInput {
         self.text.replace_range(previous..self.cursor, "");
         self.cursor = previous;
         self.anchor = previous;
+        self.emit_change();
         true
     }
 
     fn delete(&mut self) -> bool {
         if self.delete_selection() {
+            self.emit_change();
             return true;
         }
         if self.cursor >= self.text.len() {
@@ -183,6 +255,7 @@ impl TextInput {
         }
         let next = next_boundary(&self.text, self.cursor);
         self.text.replace_range(self.cursor..next, "");
+        self.emit_change();
         true
     }
 
@@ -193,6 +266,22 @@ impl TextInput {
             style.line_height = None;
         }
         style
+    }
+
+    fn emit_change(&mut self) {
+        if let Some(cb) = &mut self.on_change {
+            cb(self.text.clone());
+        }
+    }
+
+    fn sync_bound_source(&mut self) {
+        if self.preedit.is_some() { return; }
+        if let Some(src) = &self.bound_source {
+            let value = src();
+            if value != self.text {
+                self.set_text_if_different(value);
+            }
+        }
     }
 
     fn display_text(&self) -> String {
@@ -417,6 +506,7 @@ impl Widget for TextInput {
         _children: &mut [WidgetNode],
         constraints: Constraints,
     ) -> Size {
+        self.sync_bound_source();
         let style = self.style(ctx.theme);
         let display = self.display_text();
         let metrics = ctx.text.measure(&display, &style, None);
@@ -429,6 +519,7 @@ impl Widget for TextInput {
     }
 
     fn paint(&mut self, ctx: &mut PaintCtx<'_>, _children: &[WidgetNode]) {
+        self.sync_bound_source();
         let style = self.style(ctx.theme);
         let rect = ctx.rect;
         let content = rect.inset(self.padding);
@@ -527,6 +618,7 @@ impl Widget for TextInput {
         _children: &mut [WidgetNode],
         event: &Event,
     ) -> EventResult {
+        self.sync_bound_source();
         // Any interaction restarts the blink cycle.
         self.caret_visible = true;
         match event {
@@ -551,7 +643,7 @@ impl Widget for TextInput {
                             let selected = self.selected_text();
                             if !selected.is_empty() {
                                 write_clipboard(ctx, &selected);
-                                self.delete_selection();
+                                if self.delete_selection() { self.emit_change(); }
                             }
                             return EventResult::HANDLED;
                         }
@@ -832,5 +924,52 @@ mod tests {
         assert!(!context.allowed);
         assert_eq!(context.cursor_area, Rect::new(1.0, 2.0, 1.0, 10.0));
         assert_eq!(context.surrounding_text.unwrap().selection, 5..5);
+    }
+
+    #[test]
+    fn set_text_if_different_preserves_cursor_and_selection() {
+        let mut input = TextInput::with_text("hello world");
+        input.cursor = 5;
+        input.anchor = 5;
+        assert!(!input.set_text_if_different("hello world"));
+        assert_eq!(input.selection(), 5..5);
+        assert!(input.set_text_if_different("hello there"));
+        assert_eq!(input.text(), "hello there");
+        assert_eq!(input.selection(), 5..5); // clamped/preserved
+        // shrinking clamps
+        assert!(input.set_text_if_different("hi"));
+        assert_eq!(input.selection(), 2..2);
+    }
+
+    #[test]
+    fn on_change_fires_on_user_edit_not_programmatic_set() {
+        use std::sync::{Arc, Mutex};
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        let mut input = TextInput::new().on_change(move |v| seen2.lock().unwrap().push(v));
+        input.set_text("programmatic");
+        assert!(seen.lock().unwrap().is_empty());
+        input.insert_text("a");
+        assert_eq!(seen.lock().unwrap().as_slice(), ["programmatica"]);
+    }
+
+    #[test]
+    fn bound_source_syncs_external_updates_without_preedit_overwrite() {
+        use std::sync::{Arc, Mutex};
+        let value = Arc::new(Mutex::new(String::from("hi")));
+        let v2 = value.clone();
+        let mut input = TextInput::new().bind_source(move || v2.lock().unwrap().clone());
+        // initial sync
+        input.set_text_if_different("hi");
+        assert_eq!(input.text(), "hi");
+        // external update
+        *value.lock().unwrap() = "hello".to_string();
+        input.sync_bound_source();
+        assert_eq!(input.text(), "hello");
+        // during preedit, do not overwrite
+        input.ime_event(ImeEvent::preedit("x").with_cursor(1..1));
+        *value.lock().unwrap() = "world".to_string();
+        input.sync_bound_source();
+        assert_eq!(input.text(), "hello"); // preserved
     }
 }

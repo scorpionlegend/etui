@@ -797,6 +797,18 @@ impl<'a> Lowerer<'a> {
                 if let Some(size) = self.number(element, "font-size") {
                     input = input.font_size(size);
                 }
+                if let Some(binding) = self.binding_ref_from_attr(element, "bind-value") {
+                    if let Some(shared) = self.resolve_shared_binding(&binding) {
+                        if let Some(v) = shared.get().as_str_owned() { input.set_text(v); }
+                        let shared_src = shared.clone();
+                        input = input.bind_source(move || shared_src.get().as_str_owned().unwrap_or_default());
+                        let shared2 = shared.clone();
+                        input = input.on_change(move |v| {
+                            let cur = shared2.get().as_str_owned();
+                            if cur.as_deref() != Some(v.as_str()) { shared2.set(BindingValue::String(v)); }
+                        });
+                    }
+                }
                 WidgetNode::new(input)
             }
             "list" => {
