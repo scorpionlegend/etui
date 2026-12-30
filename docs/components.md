@@ -32,23 +32,24 @@ let nodes = inst.render(None);
 ## Mounting in a running app
 
 ```rust
-use etui_markup::{ComponentInstance, ComponentLibrary, Registry, mount_component};
+use etui_markup::{ComponentInstance, ComponentLibrary, Registry, MountedComponents};
 
 let lib = ComponentLibrary::from_source(src).unwrap();
 let def = lib.get("greeting").unwrap().clone();
-let (handle, mut node) = mount_component(ComponentInstance::new(def, Registry::builtin(), lib));
-// mount `node` into your WidgetNode/Ui tree...
+let mut mounted = MountedComponents::new();
+mounted.install_auto_sync_with_waker(&mut ui, || { /* request redraw */ });
+let handle = mounted.mount_into(&mut ui, ComponentInstance::new(def, Registry::builtin(), lib));
 
-// later (before layout): live update without manual reconstruction
+// later: live update (no manual sync/re-lower in normal use)
 handle.set_prop("who", "ETUI");
-if handle.is_dirty() { handle.sync(&mut node, None); /* request redraw */ }
+ui.layout(&mut text, viewport); // pre-layout hook auto-syncs dirty components
 ```
 
-`sync()` rebuilds mounted children only when the instance is dirty and preserves the host node identity.
+Manual `handle.sync(&mut node, clock)` remains available for advanced use.
 
 ## Limitations
 
-- No automatic app-loop redraw scheduling hook; host calls `sync()` before layout when dirty and requests redraw.
+- Auto-sync is via Ui pre-layout hook; app still requests redraw from the waker/callback.
 - No automatic parent->child live prop propagation through a retained declarative tree; host wires handles/shared values.
 - No two-way form binding syntax (`bind:`) yet.
 - No per-node invalidation inside a lowered component; dirty instance re-lowers its subtree (component-granularity invalidation).

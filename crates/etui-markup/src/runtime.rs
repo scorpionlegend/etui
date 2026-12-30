@@ -618,6 +618,31 @@ mod tests {
         assert_eq!(h1.prop("v").unwrap().as_str_owned().as_deref(), Some("one"));
         assert_eq!(h2.prop("v").unwrap().as_str_owned().as_deref(), Some("x"));
     }
+
+    #[test]
+    fn mounted_components_auto_sync_before_layout_and_waker() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let src = r#"<component name="C"><prop name="v" default="x"/><label text="@v" /></component>"#;
+        let lib = lib_from(src);
+        let def = lib.get("c").unwrap().clone();
+        let mut ui = etui::Ui::new(etui::widgets::WidgetNode::new(etui::widgets::Panel::new()));
+        let mounted = MountedComponents::new();
+        let wake_count = Arc::new(AtomicUsize::new(0));
+        let wc = wake_count.clone();
+        mounted.install_auto_sync_with_waker(&mut ui, move || { wc.fetch_add(1, Ordering::Relaxed); });
+        let handle = mounted.mount_into(&mut ui, ComponentInstance::new(def, Registry::builtin(), lib));
+        let mut text = etui::render::text::SimpleTextSystem::default();
+        // mount_into sets dirty and pushes; initial layout will sync
+        ui.layout(&mut text, etui::core::geometry::Size::new(200.0, 100.0));
+        assert!(!handle.is_dirty());
+
+        handle.set_prop("v", "updated"); // should wake
+        assert!(wake_count.load(Ordering::Relaxed) >= 1);
+        assert!(handle.is_dirty());
+        // no manual sync: layout hook syncs
+        ui.layout(&mut text, etui::core::geometry::Size::new(200.0, 100.0));
+        assert!(!handle.is_dirty());
+    }
 }
 
 
@@ -632,37 +657,75 @@ struct ComponentHostState {
     instance: ComponentInstance,
     dirty: bool,
     mounted: bool,
+    waker: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl ComponentHandle {
     #[must_use]
     pub fn new(instance: ComponentInstance) -> Self {
-        Self { inner: Arc::new(Mutex::new(ComponentHostState { instance, dirty: true, mounted: false })) }
+        Self { inner: Arc::new(Mutex::new(ComponentHostState { instance, dirty: true, mounted: false, waker: None })) }
     }
 
     pub fn set_prop(&self, name: impl Into<String>, value: impl Into<BindingValue>) {
-        if let Ok(mut g) = self.inner.lock() { g.instance.set_prop(name, value); g.dirty = true; }
+        let waker = {
+            let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            g.instance.set_prop(name, value);
+            g.dirty = true;
+            g.waker.clone()
+        };
+        if let Some(w) = waker { w(); }
     }
 
     pub fn set_shared_prop(&self, name: impl Into<String>, value: SharedValue) {
-        if let Ok(mut g) = self.inner.lock() { g.instance.set_shared_prop(name, value); g.dirty = true; }
+        let waker = {
+            let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            let w = g.waker.clone();
+            if let Some(w) = &w { value.subscribe(w.clone()); }
+            g.instance.set_shared_prop(name, value);
+            g.dirty = true;
+            w
+        };
+        if let Some(w) = waker { w(); }
     }
 
     pub fn set_callback<F>(&self, name: impl Into<String>, cb: F)
     where F: Fn() + Send + Sync + 'static {
-        if let Ok(mut g) = self.inner.lock() { g.instance.set_callback(name, cb); g.dirty = true; }
+        let waker = {
+            let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            g.instance.set_callback(name, cb);
+            g.dirty = true;
+            g.waker.clone()
+        };
+        if let Some(w) = waker { w(); }
     }
 
     pub fn set_state(&self, clock: &dyn Clock, state: impl Into<String>) {
-        if let Ok(mut g) = self.inner.lock() { g.instance.set_state(clock, state); g.dirty = true; }
+        let waker = {
+            let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            g.instance.set_state(clock, state);
+            g.dirty = true;
+            g.waker.clone()
+        };
+        if let Some(w) = waker { w(); }
     }
 
     pub fn snap_state(&self, state: impl Into<String>) {
-        if let Ok(mut g) = self.inner.lock() { g.instance.snap_state(state); g.dirty = true; }
+        let waker = {
+            let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            g.instance.snap_state(state);
+            g.dirty = true;
+            g.waker.clone()
+        };
+        if let Some(w) = waker { w(); }
     }
 
     pub fn tick(&self, clock: &dyn Clock) {
-        if let Ok(mut g) = self.inner.lock() { g.instance.tick(clock); if g.instance.is_dirty() { g.dirty = true; } }
+        let waker = {
+            let mut g = match self.inner.lock() { Ok(g) => g, Err(_) => return };
+            g.instance.tick(clock);
+            if g.instance.is_dirty() { g.dirty = true; g.waker.clone() } else { None }
+        };
+        if let Some(w) = waker { w(); }
     }
 
     #[must_use]
@@ -690,10 +753,30 @@ impl ComponentHandle {
     }
 
     pub fn with_instance<R>(&self, f: impl FnOnce(&mut ComponentInstance) -> R) -> Option<R> {
-        let mut g = self.inner.lock().ok()?;
-        let r = f(&mut g.instance);
-        if g.instance.is_dirty() { g.dirty = true; }
+        let (r, waker) = {
+            let mut g = self.inner.lock().ok()?;
+            let r = f(&mut g.instance);
+            let w = if g.instance.is_dirty() { g.dirty = true; g.waker.clone() } else { None };
+            (r, w)
+        };
+        if let Some(w) = waker { w(); }
         Some(r)
+    }
+
+    /// Sets a wake callback called when the component becomes dirty.
+    pub fn set_waker<F>(&self, f: F)
+    where F: Fn() + Send + Sync + 'static {
+        if let Ok(mut g) = self.inner.lock() { g.waker = Some(Arc::new(f)); }
+    }
+
+    /// Sets a wake callback called when the component becomes dirty.
+    pub fn set_waker_arc(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        if let Ok(mut g) = self.inner.lock() { g.waker = Some(f); }
+    }
+
+    /// Clears the wake callback.
+    pub fn clear_waker(&self) {
+        if let Ok(mut g) = self.inner.lock() { g.waker = None; }
     }
 
     /// Syncs rendered children into an already-mounted host node when dirty.
@@ -770,4 +853,94 @@ impl Widget for MountedComponentRoot {
         node.role = Role::Generic;
         node.label = Some(self.name.clone());
     }
+}
+
+
+struct MountedComponentsInner {
+    items: Vec<(ComponentHandle, etui::core::id::WidgetId)>,
+    waker: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl Default for MountedComponentsInner {
+    fn default() -> Self { Self { items: Vec::new(), waker: None } }
+}
+
+/// Registry of mounted components integrated with `Ui` layout.
+#[derive(Clone, Default)]
+pub struct MountedComponents {
+    inner: Arc<Mutex<MountedComponentsInner>>,
+}
+
+impl MountedComponents {
+    #[must_use]
+    pub fn new() -> Self { Self::default() }
+
+    /// Mounts a component into `ui` root and tracks it for automatic sync.
+    pub fn mount_into(&self, ui: &mut etui::Ui, instance: ComponentInstance) -> ComponentHandle {
+        self.mount_into_with_clock(ui, instance, None)
+    }
+
+    /// Mounts a component into `ui` root and tracks it for automatic sync.
+    pub fn mount_into_with_clock(&self, ui: &mut etui::Ui, instance: ComponentInstance, clock: Option<&dyn Clock>) -> ComponentHandle {
+        let (handle, node) = mount_component_with_clock(instance, clock);
+        let id = node.id();
+        ui.tree_mut().root_mut().push_child(node);
+        if let Ok(mut g) = self.inner.lock() {
+            if let Some(w) = &g.waker { handle.set_waker_arc(w.clone()); }
+            g.items.push((handle.clone(), id));
+        }
+        handle
+    }
+
+    /// Installs a pre-layout hook that auto-syncs dirty mounted components.
+    pub fn install_auto_sync(&self, ui: &mut etui::Ui) {
+        let registry = self.clone();
+        ui.add_pre_layout_hook(move |tree| {
+            registry.sync_tree(tree, None);
+        });
+    }
+
+    /// Installs a pre-layout hook with a redraw waker for dirty notifications.
+    pub fn install_auto_sync_with_waker<F>(&self, ui: &mut etui::Ui, waker: F)
+    where F: Fn() + Send + Sync + 'static {
+        let waker: Arc<dyn Fn() + Send + Sync> = Arc::new(waker);
+        // set waker on existing handles
+        if let Ok(mut g) = self.inner.lock() {
+            g.waker = Some(waker.clone());
+            for (h, _) in g.items.iter() { h.set_waker_arc(waker.clone()); }
+        }
+        let registry = self.clone();
+        ui.add_pre_layout_hook(move |tree| {
+            registry.sync_tree(tree, None);
+        });
+    }
+
+    /// Syncs dirty components in a widget tree. Returns true if any changed.
+    pub fn sync_tree(&self, tree: &mut etui::widgets::WidgetTree, clock: Option<&dyn Clock>) -> bool {
+        let items = self.inner.lock().map(|g| g.items.clone()).unwrap_or_default();
+        let mut changed = false;
+        let mut keep = Vec::with_capacity(items.len());
+        for (handle, id) in items {
+            if !handle.is_mounted() {
+                // drop unmounted
+                continue;
+            }
+            if handle.is_dirty() {
+                if let Some(path) = tree.root().path_to(id) {
+                    if let Some(node) = tree.root_mut().node_at_mut(&path) {
+                        if handle.sync(node, clock) { changed = true; }
+                    }
+                }
+            }
+            keep.push((handle, id));
+        }
+        if let Ok(mut g) = self.inner.lock() { g.items = keep; }
+        changed
+    }
+
+    /// Number of tracked mounted components.
+    #[must_use]
+    pub fn len(&self) -> usize { self.inner.lock().map(|g| g.items.len()).unwrap_or(0) }
+    #[must_use]
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
 }

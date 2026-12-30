@@ -11,12 +11,15 @@ use etui_widgets::node::WidgetNode;
 use etui_widgets::theme::Theme;
 use etui_widgets::tree::{DispatchOutcome, WidgetTree};
 
+type UiHook = Box<dyn FnMut(&mut WidgetTree) + 'static>;
+
 /// One UI instance: a retained widget tree plus presentation settings.
 pub struct Ui {
     tree: WidgetTree,
     theme: Theme,
     scale_factor: f32,
     text_system: Option<Box<dyn TextSystem>>,
+    pre_layout_hooks: Vec<UiHook>,
 }
 
 impl Ui {
@@ -28,6 +31,7 @@ impl Ui {
             theme: Theme::light(),
             scale_factor: 1.0,
             text_system: None,
+            pre_layout_hooks: Vec::new(),
         }
     }
 
@@ -87,8 +91,22 @@ impl Ui {
         &mut self.tree
     }
 
+    /// Adds a hook called before layout (e.g. to sync mounted components).
+    pub fn add_pre_layout_hook<F>(&mut self, hook: F)
+    where F: FnMut(&mut WidgetTree) + 'static {
+        self.pre_layout_hooks.push(Box::new(hook));
+    }
+
+    fn run_pre_layout_hooks(&mut self) {
+        // run hooks; hooks may mutate tree
+        let mut hooks = std::mem::take(&mut self.pre_layout_hooks);
+        for hook in &mut hooks { hook(&mut self.tree); }
+        self.pre_layout_hooks = hooks;
+    }
+
     /// Measures and arranges the interface for a viewport.
     pub fn layout(&mut self, text: &mut dyn TextSystem, viewport: Size) {
+        self.run_pre_layout_hooks();
         self.tree
             .layout(text, &self.theme, viewport, self.scale_factor);
     }

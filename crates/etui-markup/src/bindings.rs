@@ -77,16 +77,27 @@ pub struct SharedValue {
     inner: Arc<SharedValueInner>,
 }
 
-#[derive(Debug)]
+type WakeFn = Arc<dyn Fn() + Send + Sync>;
+
 struct SharedValueInner {
     version: AtomicU64,
     value: Mutex<BindingValue>,
+    wakers: Mutex<Vec<WakeFn>>,
+}
+
+impl std::fmt::Debug for SharedValueInner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedValueInner")
+            .field("version", &self.version.load(Ordering::Relaxed))
+            .field("value", &self.value.lock().ok())
+            .finish_non_exhaustive()
+    }
 }
 
 impl SharedValue {
     #[must_use]
     pub fn new(value: BindingValue) -> Self {
-        Self { inner: Arc::new(SharedValueInner { version: AtomicU64::new(1), value: Mutex::new(value) }) }
+        Self { inner: Arc::new(SharedValueInner { version: AtomicU64::new(1), value: Mutex::new(value), wakers: Mutex::new(Vec::new()) }) }
     }
     #[must_use]
     pub fn get(&self) -> BindingValue {
@@ -95,9 +106,20 @@ impl SharedValue {
     pub fn set(&self, value: BindingValue) {
         *self.inner.value.lock().unwrap_or_else(|e| e.into_inner()) = value;
         self.inner.version.fetch_add(1, Ordering::Relaxed);
+        self.notify();
     }
     #[must_use]
     pub fn version(&self) -> u64 { self.inner.version.load(Ordering::Relaxed) }
+
+    /// Registers a wake callback invoked when the value changes.
+    pub fn subscribe(&self, wake: WakeFn) {
+        if let Ok(mut w) = self.inner.wakers.lock() { w.push(wake); }
+    }
+
+    fn notify(&self) {
+        let wakers = self.inner.wakers.lock().map(|w| w.clone()).unwrap_or_default();
+        for w in wakers { w(); }
+    }
 }
 
 /// Tracks which binding roots were read during lowering/rendering.
